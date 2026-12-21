@@ -1,0 +1,6 @@
+.pgdata/
+.venv/
+__pycache__/
+.env
+*.md
+!README.md

@@ -1,0 +1,23 @@
+{
+  "eventId": "a4cb511e-d513-4fa5-baee-b815d718dfd1",
+  "eventType": "FORM_RESPONSE",
+  "createdAt": "2026-12-22T06:30:21.889Z",
+  "data": {
+    "responseId": "2wgx4n",
+    "submissionId": "2wgx4n",
+    "respondentId": "dwQKYm",
+    "formId": "VwbNEw",
+    "formName": "Book a call: Acme campaign",
+    "createdAt": "2026-12-22T06:30:21.000Z",
+    "fields": [
+      {"key": "question_3EKz4n", "label": "Name", "type": "INPUT_TEXT", "value": "Priya Rao"},
+      {"key": "question_w4Q4Xn", "label": "Work email", "type": "INPUT_EMAIL", "value": "priya@example-manufacturing.in"},
+      {"key": "question_3qL4Gm", "label": "Company size", "type": "DROPDOWN",
+       "value": ["e7bfbbc6-c2e6-4821-8670-72ed1cb31cd5"],
+       "options": [{"id": "a1b2c3d4-0000-4000-8000-000000000001", "text": "1-50"},
+                   {"id": "e7bfbbc6-c2e6-4821-8670-72ed1cb31cd5", "text": "200-500"}]},
+      {"key": "question_nPpjVn", "label": "Role", "type": "INPUT_TEXT", "value": "CFO"},
+      {"key": "question_mVGEg3_8b5711e3-f6a2-4e25-9e68-5d730598c681", "label": "post_id", "type": "HIDDEN_FIELDS", "value": "REPLACE_WITH_A_REAL_POST_ID"}
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+-- YOU type this part. Three tables, then the queue table.
+-- campaign: one per goal + audience (goal, audience, offer, cta, starts_on, ends_on)
+-- post:     belongs to a campaign, has the unique id that rides in the form's hidden field
+-- lead:     one form response, tagged with campaign and post; status new / qualified / rejected
+-- jobs:     the simple queue (kind, payload jsonb, status, attempts, run_after)
