@@ -1,4 +1,3 @@
-# A fake model plays back fixed replies, so these tests are free and give the same result every time.
 import uuid
 from types import SimpleNamespace as NS
 

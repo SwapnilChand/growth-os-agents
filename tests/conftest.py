@@ -1,4 +1,3 @@
-# Tests use their own database, so they never touch the data you see on the dashboard.
 import os
 
 import psycopg

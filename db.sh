@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local Postgres for the take-home, no docker or sudo. ./db.sh start | stop | psql
+# Usage: ./db.sh start | stop | psql
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)/.pgdata"; PORT=5433
 case "$1" in

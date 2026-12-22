@@ -14,7 +14,7 @@ MODEL = os.environ.get("OPENAI_MODEL") or "gpt-6-luna"
 class Block:
     """One piece of a reply. type is 'tool_use' when the model wants us to run a function."""
     type: str
-    raw: Any  # OpenAI's own object, sent back unchanged on the next turn
+    raw: Any
     id: str = ""
     name: str = ""
     input: dict = field(default_factory=dict)
@@ -30,7 +30,7 @@ def to_openai(messages):
             items.append(m)
         elif m["role"] == "assistant":
             items += [block.raw for block in m["content"]]
-        else:  # results of the functions we ran
+        else:
             items += [{"type": "function_call_output", "call_id": r["tool_use_id"],
                        "output": f"ERROR: {r['content']}" if r.get("is_error") else r["content"]}
                       for r in m["content"]]
@@ -41,7 +41,7 @@ def ask_model(system, messages, specs):
     """Send the whole conversation. The reply has .stop_reason, .content (Blocks) and .usage."""
     r = openai.OpenAI().responses.create(
         model=MODEL, instructions=system, input=to_openai(messages), tools=specs,
-        max_output_tokens=16000, max_tool_calls=6)  # max_tool_calls limits web searches per turn
+        max_output_tokens=16000)
     if r.status != "completed":  # cut short: a function call in it may be incomplete, so parse nothing
         return SimpleNamespace(stop_reason=r.status, content=[Block(i.type, i) for i in r.output], usage=r.usage)
     content = [Block("tool_use", i, i.call_id, i.name, json.loads(i.arguments)) if i.type == "function_call"

@@ -7,7 +7,7 @@ Passes only if no planted error gets through and at least 80% of fair sentences 
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-import app.db  # noqa: F401  (loads .env)
+import app.db  # noqa: F401
 from app.checker import check
 
 STORES = "It sells its products through its website, a mobile app, and 2,000+ physical stores."

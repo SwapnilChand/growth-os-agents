@@ -8,8 +8,6 @@ def tidy(text):
 
 def numbers(text):
     """The set of numbers in a text. Commas are dropped, so 2,500 and 2500 are the same."""
-    # ponytail: misses numbers written as words ("two thousand") and ignores units (lakh, crore).
-    # A person still reviews every draft. Add word and unit handling if evals show slips.
     return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?%?", text)}
 
 

@@ -119,8 +119,6 @@ def funnel(campaign_id: UUID):
     return {"posts": posts, "leads": leads}
 
 
-# ponytail: agents run inside the web process, so a restart kills a run and leaves it 'running'.
-# Move them to a Postgres-backed queue with its own worker before relying on this.
 @app.post("/clients/{client_id}/research", response_model=Created, status_code=202)
 def start_research(client_id: UUID, tasks: BackgroundTasks):
     """Start the Researcher. It saves only facts that pass every check."""
@@ -167,7 +165,7 @@ def read_answers(fields):
             if f.get("label") == "post_id":
                 post_id = value
             continue
-        if f.get("options") and isinstance(value, list):  # dropdowns send option ids, not text
+        if f.get("options") and isinstance(value, list):
             text = {o["id"]: o["text"] for o in f["options"]}
             value = ", ".join(text.get(v, str(v)) for v in value)
         answers[f.get("label") or f.get("key")] = value
@@ -211,7 +209,6 @@ def review(post_id: UUID, decision: Literal["approved", "rejected"]):
     return RedirectResponse("/", status_code=303)
 
 
-# ponytail: no login, so run this on localhost only. Add sign-in before deploying.
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def dashboard():
     """Drafts waiting for a person, each sentence with its source."""

@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS posts (
 	client_id uuid NOT NULL REFERENCES clients(id),
 	campaign_id uuid NOT NULL REFERENCES campaigns(id),
 	body text NOT NULL,
-	sentences jsonb NOT NULL DEFAULT '[]', -- each sentence with the facts behind it
+	sentences jsonb NOT NULL DEFAULT '[]',
 	status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'rejected', 'published')),
 	created_at timestamptz NOT NULL DEFAULT now()
 );

@@ -16,7 +16,7 @@ from app.llm import ask_model
 from app.loop import run_agent
 from app.web import fetch_text, search_wikipedia
 
-MAX_POST_CHARS = 3000  # LinkedIn's limit
+MAX_POST_CHARS = 3000
 
 RESEARCHER = """You research a company so that a writer can draft LinkedIn posts for its founder.
 Find the company's niche, customers, competitors, and recent facts with numbers.
@@ -41,7 +41,7 @@ def _tool(name, description, **fields):
 
 
 def researcher_tools(client_id):
-    pages = {}  # address -> text, for pages read in this run
+    pages = {}
 
     def read_page(url):
         pages[url] = fetch_text(url)
