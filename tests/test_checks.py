@@ -58,3 +58,9 @@ def test_editor_passes_only_when_every_rule_is_ok(monkeypatch):
     assert editor.review("post", "brief") == []
     answer["voice"] = {"ok": False, "note": "too formal"}
     assert editor.review("post", "brief") == ["voice: too formal"]
+
+
+def test_formatting_marks_do_not_hide_a_real_quote():
+    page_text = "## Results\n\nRevenue grew **32.5%** to **₹2,845 crore** in the quarter."
+    assert quote_on_page("Revenue grew 32.5% to ₹2,845 crore in the quarter.", page_text)
+    assert not quote_on_page("Revenue grew 35.5% to ₹2,845 crore in the quarter.", page_text)

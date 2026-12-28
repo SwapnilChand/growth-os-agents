@@ -2,8 +2,8 @@ import re
 
 
 def tidy(text):
-    """Lowercase, with every run of spaces and line breaks turned into one space."""
-    return " ".join(text.lower().split())
+    """Lowercase, without formatting marks like ** and #, and with every run of spaces turned into one space."""
+    return " ".join(re.sub(r"[*#_|`\\]", " ", text.lower()).split())
 
 
 def numbers(text):
