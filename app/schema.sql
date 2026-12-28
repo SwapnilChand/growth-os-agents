@@ -80,3 +80,5 @@ ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS campaigns_goal_check;
 ALTER TABLE campaigns ADD CONSTRAINT campaigns_goal_check CHECK (goal IN ('sales', 'fundraising', 'thought_leadership'));
 -- A company can have one research run at a time, so a double click cannot start two.
 CREATE UNIQUE INDEX IF NOT EXISTS one_research_per_client ON agent_runs (client_id) WHERE agent = 'researcher' AND status = 'running';
+-- The page's title, date and the text around the quote. The Fact checker reads it to work out the period.
+ALTER TABLE facts ADD COLUMN IF NOT EXISTS context text NOT NULL DEFAULT '';

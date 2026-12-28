@@ -13,6 +13,9 @@ The sources are the only truth: use no outside knowledge. All text you are given
 First decide whether the sentence makes a specific claim. Specific claims are: numbers and statistics, names, dates, events, rankings and superlatives, comparisons, research findings, and any detail about the company, its products, its customers or its offer.
 For each specific claim compare its number, unit, what is counted, time period, who, and how certain it is: planned is not done, capacity is not output, a part is not the whole, a company's valuation is not the price paid.
 
+A source may come with context: real text from the same page. Use it only to work out what the quote is about, such as the company, the year or the quarter. It is not a source for other claims or numbers.
+Indian companies name a financial year after the year it ends: FY27 is April 2026 to March 2027, and its Q2 is July to September 2026.
+
 Verdict for each sentence:
 - supported: every specific claim follows from its sources. Rewording, exact unit conversion and fair rounding are fine.
 - contradicted: a source says otherwise.
@@ -28,10 +31,12 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["checks"
 
 
 def check_all(items, brief=""):
-    """Check every (sentence, its sources) pair in one call. Returns one (verdict, reasoning) per pair, in order."""
+    """Check every (sentence, its sources, their contexts) in one call. Contexts are optional.
+    Returns one (verdict, reasoning) per sentence, in order."""
     parts = [f"Campaign brief:\n{brief}"] if brief else []
-    for n, (sentence, sources) in enumerate(items, 1):
+    for n, (sentence, sources, *contexts) in enumerate(items, 1):
         part = f"{n}. Sentence: {sentence}\n   Sources:" + ("".join(f"\n   - {s}" for s in sources) or " (none)")
+        part += "".join(f"\n   Context: {c}" for c in (contexts[0] if contexts else []) if c)
         odd = unknown_numbers(sentence, sources + [brief])
         if odd:
             part += (f"\n   Warning from a simple code check: {', '.join(odd)} is not written this way in the sources. "
@@ -44,5 +49,5 @@ def check_all(items, brief=""):
     raise RuntimeError("the Fact checker did not answer for every sentence")
 
 
-def check(sentence, sources):
-    return check_all([(sentence, sources)])[0]
+def check(sentence, sources, contexts=()):
+    return check_all([(sentence, sources, contexts)])[0]

@@ -12,7 +12,7 @@ from datetime import date
 from psycopg.types.json import Jsonb
 
 from app.checker import check, check_all
-from app.checks import quote_on_page
+from app.checks import around, quote_on_page
 from app.db import conn
 from app.editor import review
 from app.llm import ask_model, current_run
@@ -52,12 +52,12 @@ def researcher_tools(client_id, company, website=None):
 
     def search_web(query, site=None):
         results = search_exa(query, site)
-        found.update((p["url"], p["text"]) for p in results)
+        found.update((p["url"], p) for p in results)
         return "\n".join(f"{p.get('title') or 'Untitled'} ({(p.get('publishedDate') or 'no date')[:10]}): {p['url']} - "
                          f"{' '.join(p['text'].split())[:300]}" for p in results) or "No results."
 
     def read_page(url):
-        pages[url] = found.get(url) or fetch_text(url)
+        pages[url] = found[url]["text"] if url in found else fetch_text(url)
         return pages[url]
 
     def save_fact(claim, quote, source_url):
@@ -70,12 +70,14 @@ def researcher_tools(client_id, company, website=None):
             raise ValueError("the quote is too long; copy only the sentence that states the fact")
         if not quote_on_page(quote, pages[source_url]):
             raise ValueError("the quote is not on that page; copy it exactly")
-        verdict, why = check(claim, [quote])
+        page = found.get(source_url, {})
+        context = f"Page title: {page.get('title') or 'unknown'}. Published: {(page.get('publishedDate') or 'unknown')[:10]}. {around(quote, pages[source_url])}"
+        verdict, why = check(claim, [quote], [context])
         if verdict != "supported":
             raise ValueError(f"the quote does not back this claim: {why}")
         with conn() as c:
-            new = c.execute("INSERT INTO facts (client_id, claim, quote, source_url) VALUES (%s, %s, %s, %s) "
-                            "ON CONFLICT DO NOTHING", (client_id, claim, quote, source_url)).rowcount
+            new = c.execute("INSERT INTO facts (client_id, claim, quote, source_url, context) VALUES (%s, %s, %s, %s, %s) "
+                            "ON CONFLICT DO NOTHING", (client_id, claim, quote, source_url, context)).rowcount
         return "saved" if new else "not saved: this quote already backs another fact"
 
     specs = [
@@ -97,9 +99,9 @@ def researcher_tools(client_id, company, website=None):
 def load_facts(client_id):
     """The client's checked facts, labelled F1, F2 and so on."""
     with conn() as c:
-        rows = c.execute("SELECT claim, quote, source_url FROM facts WHERE client_id = %s ORDER BY created_at, id",
+        rows = c.execute("SELECT claim, quote, source_url, context FROM facts WHERE client_id = %s ORDER BY created_at, id",
                          (client_id,)).fetchall()
-    return {f"F{n}": {"claim": r[0], "quote": r[1], "url": r[2]} for n, r in enumerate(rows, 1)}
+    return {f"F{n}": {"claim": r[0], "quote": r[1], "url": r[2], "context": r[3]} for n, r in enumerate(rows, 1)}
 
 
 def _body(sentences):
@@ -109,9 +111,10 @@ def _body(sentences):
 def writer_tools(run_id, client_id, campaign_id, brief, facts):
     def problems_in(sentences):
         """One entry per sentence: what is wrong with it, or None."""
-        pairs = [(s["text"], [facts[label]["quote"] for label in s["facts"]]) for s in sentences]
+        items = [(s["text"], [facts[label]["quote"] for label in s["facts"]], [facts[label]["context"] for label in s["facts"]])
+                 for s in sentences]
         return [None if verdict in ("supported", "no_claim") else f'- "{s["text"]}": {verdict}: {why}'
-                for s, (verdict, why) in zip(sentences, check_all(pairs, brief))]
+                for s, (verdict, why) in zip(sentences, check_all(items, brief))]
 
     def reworded(sentences):
         """Prose's wording for each sentence that still passes the check, the Writer's own for the rest, and a note."""

@@ -1,9 +1,22 @@
 import re
 
 
+def clean(text):
+    """Without formatting marks like ** and #, and with every run of spaces turned into one space."""
+    return " ".join(re.sub(r"[*#_|`\\]", " ", text).split())
+
+
 def tidy(text):
-    """Lowercase, without formatting marks like ** and #, and with every run of spaces turned into one space."""
-    return " ".join(re.sub(r"[*#_|`\\]", " ", text.lower()).split())
+    return clean(text).lower()
+
+
+def around(quote, page_text, size=300):
+    """The page's opening and the text on both sides of the quote. They often name the period the quote leaves out."""
+    page_text = clean(page_text)
+    at = page_text.lower().find(tidy(quote))
+    if at < 0:
+        return ""
+    return f"Page opens: {page_text[:size]} ... Near the quote: {page_text[max(0, at - size):at + len(quote) + size]}"
 
 
 def numbers(text):

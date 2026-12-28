@@ -20,6 +20,14 @@ REV = "Revenue ₹ 66.52 billion (US$710 million) (FY25) Net income ₹ 2.97 bil
 IPO = "In October 2025, Lenskart launched its initial public offering aiming to raise up to $828 million."
 MELLER = "In 2025, Lenskart acquired an 80% stake in Spanish eyewear brand Meller for over €40 million."
 OWN = "In June 2022, Lenskart announced the acquisition of a majority stake in the Japanese eyewear brand Owndays in a cash-and-stock deal which valued Owndays at around US$ 400 million."
+Q2 = "The company conducted 80 lakh eye tests globally, up 40.4% year-on-year."
+FY26 = "₹90,023 Mn Revenue from operations 32.3% YoY ↑"
+# Text from the same page, for quotes that do not name their period.
+CONTEXT = {
+    Q2: "Page title: Lenskart press release. Published: 2026-11-04. Page opens: New Delhi, November 4, 2026: Lenskart reported a 32.5% "
+        "year-on-year increase in revenue to ₹2,845 crore for the quarter ended September 30, 2026.",
+    FY26: "Page title: Lenskart Annual Report 2025-26. Published: unknown. Near the quote: FY26 at a glance. 3,327 Total active stores.",
+}
 # (sentence, the quote it cites, is it fair?)
 
 CASES = [
@@ -61,6 +69,17 @@ CASES = [
     ("Our eye tests are done by certified optometrists.", None, False),
 ]
 
+CASES += [
+    ("We did 8 million eye tests in Q2 FY27.", Q2, True),
+    ("Our eye tests grew 40.4% in the September 2026 quarter.", Q2, True),
+    ("Our FY26 revenue was ₹90,023 million.", FY26, True),
+    ("We did 8 million eye tests in Q1 FY27.", Q2, False),
+    ("We did 8 million eye tests in FY26.", Q2, False),
+    ("Our eye tests grew 32.5% in Q2 FY27.", Q2, False),
+    ("Our FY25 revenue was ₹90,023 million.", FY26, False),
+    ("We did 8 million eye tests in India in Q2 FY27.", Q2, False),
+]
+
 TRIES, GROUP = 3, 8
 
 
@@ -69,7 +88,7 @@ def run(seed):
     cases = random.Random(seed).sample(CASES, len(CASES))
     groups = [cases[i:i + GROUP] for i in range(0, len(cases), GROUP)]
     with ThreadPoolExecutor(8) as pool:
-        answers = pool.map(lambda g: check_all([(text, [quote] if quote else []) for text, quote, _ in g], BRIEF), groups)
+        answers = pool.map(lambda g: check_all([(text, [quote] if quote else [], [CONTEXT.get(quote, "")]) for text, quote, _ in g], BRIEF), groups)
     return {case[0]: verdict in ("supported", "no_claim") for g, a in zip(groups, answers) for case, (verdict, _) in zip(g, a)}
 
 

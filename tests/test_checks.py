@@ -1,6 +1,6 @@
 import pytest
 
-from app.checks import quote_on_page, unknown_numbers
+from app.checks import around, quote_on_page, unknown_numbers
 from app.web import check_allowed
 
 PAGE = "Acme sells glasses.\n  It opened 2,500 stores   in 14 countries last year."
@@ -64,3 +64,10 @@ def test_formatting_marks_do_not_hide_a_real_quote():
     page_text = "## Results\n\nRevenue grew **32.5%** to **₹2,845 crore** in the quarter."
     assert quote_on_page("Revenue grew 32.5% to ₹2,845 crore in the quarter.", page_text)
     assert not quote_on_page("Revenue grew 35.5% to ₹2,845 crore in the quarter.", page_text)
+
+
+def test_the_text_around_a_quote_keeps_its_period():
+    text = "# Q2 FY27 results\n" + "x " * 400 + "For the quarter: **Revenue** grew 32.5% to 2,845 crore. Next part."
+    context = around("Revenue grew 32.5% to 2,845 crore.", text)
+    assert "Q2 FY27" in context and "For the quarter" in context and "Next part" in context
+    assert around("Revenue grew 99% to 2,845 crore.", text) == ""

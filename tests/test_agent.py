@@ -90,7 +90,7 @@ def run_writer(brief, monkeypatch, *drafts, refuse=(), notes=(), ends=("done", N
         c.execute("INSERT INTO facts (client_id, claim, quote, source_url, created_at) VALUES "
                   "(%s, 'Is in 14 countries', 'It sells in 14 countries', 'https://b.com', now() + interval '1 second')", (client,))
     monkeypatch.setattr(agents, "check_all", lambda pairs, brief: [
-        ("unsupported", "no") if text in refuse else ("supported", "yes") for text, _ in pairs])
+        ("unsupported", "no") if text in refuse else ("supported", "yes") for text, *_ in pairs])
     monkeypatch.setattr(agents, "review", notes if callable(notes) else lambda body, brief: list(notes))
     ask = fake(*[reply("tool_use", *[call("submit_draft", sentences=d) for d in turn]) if isinstance(turn, tuple)
                  else reply("tool_use", call("submit_draft", sentences=turn)) for turn in drafts], reply("end_turn"))
@@ -139,7 +139,7 @@ def test_editor_notes_are_saved_and_do_not_block(brief, monkeypatch):
 def test_researcher_saves_only_facts_that_pass_every_check(brief, monkeypatch):
     client, _ = brief
     monkeypatch.setattr(agents, "fetch_text", lambda url: "Acme runs 2,500 stores in 14 countries.")
-    monkeypatch.setattr(agents, "check", lambda claim, sources: ("unsupported" if "stretched" in claim else "supported", ""))
+    monkeypatch.setattr(agents, "check", lambda claim, sources, contexts=(): ("unsupported" if "stretched" in claim else "supported", ""))
     url, quote = "https://a.com", "Acme runs 2,500 stores in 14 countries."
     ask = fake(reply("tool_use", call("read_page", url=url)), reply(
         "tool_use", call("save_fact", claim="Acme is good", quote=quote.replace("2,500", "9,000"), source_url=url),
@@ -191,7 +191,7 @@ def test_web_search_needs_a_key_and_its_pages_can_be_quoted(brief, monkeypatch):
     asked = []
     page = {"url": "https://news.com/a", "title": "News", "publishedDate": None, "text": "Acme opened 40 new stores in May."}
     monkeypatch.setattr(agents, "search_exa", lambda query, site=None: asked.append(site) or [page])
-    monkeypatch.setattr(agents, "check", lambda claim, sources: ("supported", ""))
+    monkeypatch.setattr(agents, "check", lambda claim, sources, contexts=(): ("supported", ""))
     tools = agents.researcher_tools(brief[0], "Acme", "acme.com")[1]
     fact = {"claim": "Acme opened 40 stores", "quote": page["text"], "source_url": page["url"]}
     with pytest.raises(ValueError):
