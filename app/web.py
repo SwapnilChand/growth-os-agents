@@ -36,7 +36,7 @@ def html_to_text(html: str) -> str:
 def check_allowed(url: str):
     """The agent picks the address, so code decides which sites it may open."""
     parts = urlparse(url)
-    if parts.scheme != "https" or parts.hostname not in ALLOWED_SITES:
+    if parts.scheme != "https" or parts.netloc not in ALLOWED_SITES:
         raise ValueError(f"only these sites can be read: {', '.join(sorted(ALLOWED_SITES))}")
 
 

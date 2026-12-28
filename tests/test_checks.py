@@ -25,6 +25,7 @@ def test_planted_wrong_number_is_caught():
 def test_agent_can_only_open_allowed_sites():
     check_allowed("https://en.wikipedia.org/wiki/Lenskart")
     for bad in ("http://127.0.0.1:5433", "file:///etc/passwd", "https://en.wikipedia.org.evil.com/",
-                "https://en.wikipedia.org@evil.com/"):
+                "https://en.wikipedia.org@evil.com/", "https://evil.com\\@en.wikipedia.org/wiki/Lenskart",
+                "https://en.wikipedia.org:8443/"):
         with pytest.raises(ValueError):
             check_allowed(bad)

@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS clients (
 CREATE TABLE IF NOT EXISTS campaigns (
 	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 	client_id uuid NOT NULL REFERENCES clients(id),
-	goal text NOT NULL CHECK (goal IN ('sales', 'hiring', 'fundraising', 'thought_leadership')),
+	goal text NOT NULL CHECK (goal IN ('sales', 'fundraising', 'thought_leadership')),
 	audience text NOT NULL,
 	offer text NOT NULL,
 	cta text NOT NULL,

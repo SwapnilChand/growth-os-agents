@@ -1,0 +1,214 @@
+import json
+from html import escape
+
+STATUS = {
+    "running": "The agent is working. This usually takes about a minute. If it stays here much longer, the server was restarted and the run is lost.",
+    "done": "The agent finished.",
+    "step_limit": "The agent used all 8 of its turns and was stopped. Anything it saved before that is kept.",
+    "failed": "The run stopped with the error below. Nothing was published.",
+}
+
+TERMS = {
+    "Growth OS": "This system. It takes a company, finds facts about it, drafts LinkedIn posts for its founder, and records which post each lead came from.",
+    "Agent": "An AI model that is given a goal and a few tools, and chooses its own next step. It gets at most 8 turns.",
+    "Researcher": "The agent that searches and reads Wikipedia pages about the company and saves facts.",
+    "Writer": "The agent that turns checked facts and a campaign into a draft post.",
+    "Fact checker": "A separate AI call that compares each sentence with its sources. A draft with an unsupported sentence is sent back to the Writer.",
+    "Fact": "One claim about the company, saved with the exact quote and page it came from.",
+    "Campaign": "What a post is for: the goal, the audience, the offer, and the action the reader should take.",
+    "Draft": "A post that is waiting for a person to decide.",
+    "Run": "One attempt by one agent to do one task.",
+    "Lead": "A person who filled in the form linked from a post.",
+}
+
+PAGES = {"/": "Home", "/drafts": "Drafts", "/facts": "Facts", "/logs": "Logs", "/guide": "Guide"}
+
+TOOLS = {
+    "search_wikipedia": "Searched Wikipedia",
+    "read_page": "Read a page",
+    "save_fact": "Tried to save a fact",
+    "get_facts": "Looked up the saved facts",
+    "submit_draft": "Submitted a draft",
+}
+
+CSS = """
+:root{color-scheme:light dark;--line:#8885;--soft:#8882;--quiet:light-dark(#555,#aaa);--link:light-dark(#0b57d0,#8ab4f8);
+--good:light-dark(#146c2e,#7fd99a);--bad:light-dark(#b3261e,#ff9d94)}
+*{box-sizing:border-box} body{font:16px/1.5 system-ui;margin:0;display:grid;grid-template-columns:14rem minmax(0,1fr);min-height:100vh} a{color:var(--link)}
+nav{border-right:1px solid var(--line);background:var(--soft);padding:1.25rem .75rem} nav strong{display:block;padding:0 .75rem .75rem;font-size:1.1rem}
+nav a{display:flex;justify-content:space-between;padding:.45rem .75rem;border-radius:.5rem;color:inherit;text-decoration:none}
+nav a:hover,nav a[aria-current]{background:var(--soft)} nav a[aria-current]{font-weight:600}
+main{padding:1.5rem 2rem 4rem;width:100%;max-width:62rem;margin:0 auto}
+h1{font-size:1.5rem;margin:0 0 .5rem} h2{font-size:1.15rem;margin:2rem 0 .5rem}
+.quiet,blockquote{color:var(--quiet)} .quiet{font-size:.9rem} .good{color:var(--good)} .bad{color:var(--bad)}
+.card{border:1px solid var(--line);border-radius:.5rem;padding:.75rem 1rem;margin:.75rem 0} .latest{padding:1rem 1.25rem} .latest b{font-size:1.2rem}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.75rem;padding:0;list-style:none} .steps .card{margin:0} .steps b{display:block;font-size:1.4rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:.5rem 0} blockquote{margin:.25rem 0 .75rem 1rem} summary{cursor:pointer}
+.info{display:inline-block;font-size:1rem;font-weight:400;vertical-align:top} .info summary{list-style:none;color:var(--link)}
+.info summary::-webkit-details-marker{display:none} .info p{margin:.25rem 0;font-size:.9rem;max-width:40rem}
+.scroll{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;vertical-align:top;padding:.5rem;border-bottom:1px solid var(--line)}
+.num{text-align:right;font-variant-numeric:tabular-nums} .status{background:var(--soft);border-radius:.25rem;padding:.1rem .4rem;white-space:nowrap}
+dt{font-weight:600} dd{margin:0 0 .75rem}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 12rem;gap:.75rem;border-bottom:1px solid var(--line);font-size:.9rem}
+.row summary,.cols{display:grid;grid-template-columns:7rem 6rem minmax(0,1fr) 7rem;gap:.75rem;padding:.65rem .5rem} .row summary:hover,.row [open] summary{background:var(--soft)}
+.head{font-weight:600} .actions{padding:.4rem 0} .head .actions{padding:.65rem 0} .open{padding:.25rem .5rem 1.25rem} .open pre{font-size:1rem;max-width:40rem}
+h3{font-size:.95rem;margin:1.25rem 0 .25rem} .pair td{width:50%}
+form{display:inline} button{font:inherit;padding:.25rem .75rem;cursor:pointer}
+@media(max-width:45rem){body{display:block} nav{display:flex;flex-wrap:wrap;border:0;border-bottom:1px solid var(--line);padding:.5rem} nav strong{width:100%;padding:.25rem .75rem} nav a{gap:.4rem} main{padding:1rem} .row{grid-template-columns:1fr;gap:0} .row summary,.cols{grid-template-columns:1fr 1fr} .head{display:none} .actions{padding:0 .5rem .65rem}}
+"""
+
+
+def info(about, text):
+    return f'<details class="info"><summary aria-label="About {about}" title="About {about}">ⓘ</summary><p>{text}</p></details>'
+
+
+def _layout(path, waiting, body, refresh=False):
+    links = "".join(f'<a href="{to}"{" aria-current=page" if to == path else ""}>{name}'
+                    f'{f"<span>{waiting}</span>" if to == "/drafts" and waiting else ""}</a>' for to, name in PAGES.items())
+    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+{'<meta http-equiv="refresh" content="5">' if refresh else ""}<title>{PAGES[path]} - Growth OS</title><style>{CSS}</style>
+<nav aria-label="Main"><strong>Growth OS</strong>{links}<a href="/docs">API</a></nav><main>{body}</main></html>"""
+
+
+def _status(run):
+    return f'<span class="status">{run["status"].replace("_", " ")}</span>'
+
+
+def _error(run):
+    return f'<div class="bad">{escape(run["error"])}</div>' if run["error"] else ""
+
+
+def _runs(runs):
+    rows = "".join(f"""<tr><td>{run["started"]}</td><td>{escape(run["agent"].capitalize())}</td><td>{escape(run["name"])}</td>
+<td>{_status(run)}{_error(run)}</td><td class="num">{run["input_tokens"]:,}</td><td class="num">{run["output_tokens"]:,}</td>
+<td><a href="/logs/{run["id"]}">Open log</a></td></tr>""" for run in runs)
+    return f"""<div class="scroll"><table><tr><th>Started</th><th>Agent</th><th>Company</th><th>Status</th><th class="num">Tokens in</th>
+<th class="num">Tokens out</th><th>Log</th></tr>{rows or '<tr><td colspan="7">None yet.</td></tr>'}</table></div>"""
+
+
+def _next_step(counts):
+    if counts["active"]:
+        return "An agent is at work. This page refreshes every 5 seconds until it finishes."
+    if counts["waiting"]:
+        return '<a href="/drafts">Review the drafts</a>: read each one, check its sources, then approve or reject it.'
+    if not counts["facts"]:
+        return 'Start with research: <code>POST /clients/{client_id}/research</code> on the <a href="/docs">API page</a>.'
+    return ('Facts are ready. Create a campaign with <code>POST /campaigns</code>, then draft a post with '
+            '<code>POST /campaigns/{campaign_id}/write</code>, both on the <a href="/docs">API page</a>.')
+
+
+def home(runs, counts):
+    latest = "<p>No agent has run yet.</p>"
+    if runs:
+        run = runs[0]
+        latest = (f'<b>{escape(run["agent"].capitalize())} for {escape(run["name"])}</b> {_status(run)}'
+                  f'<div>{STATUS[run["status"]]}</div>{_error(run)}'
+                  f'<div class="quiet">Started {run["started"]}. <a href="/logs/{run["id"]}">See what it did</a></div>')
+    return _layout("/", counts["waiting"], f"""<h1>Home</h1>
+<p>AI agents research a company and draft LinkedIn posts from checked facts. A person approves or rejects every draft.</p>
+<h2>Latest agent run</h2><div class="card latest">{latest}</div>
+<p><strong>Next:</strong> {_next_step(counts)}</p>
+<h2>Overview</h2><ol class="steps">
+<li class="card">1. Research<b>{counts["facts"]}</b>checked facts {info("research", "The Researcher reads Wikipedia. A fact is saved only if its quote is really on the page and a separate AI call agrees that the quote supports it.")}</li>
+<li class="card">2. Agents at work<b>{counts["active"]}</b>running {info("agents at work", "Runs happen inside the server for now, so restarting it stops them.")}</li>
+<li class="card">3. Your review<b>{counts["waiting"]}</b>drafts waiting {info("your review", "The Writer can only submit a draft. Code refuses it until the Fact checker accepts every sentence. No agent is able to approve a post.")}</li>
+<li class="card">4. Approved<b>{counts["approved"]}</b>posts {info("approved posts", "Nothing is posted to LinkedIn.")}</li>
+</ol>
+<h2>Recent agent runs {info("agent runs", "One row for each time an agent ran. Tokens are the pieces of text the AI model reads (in) and writes (out), and they decide the cost. Calls made by the Fact checker are not counted here yet.")}</h2>
+{_runs(runs)}""", refresh=counts["active"] > 0)
+
+
+def _draft(post):
+    used = [s for s in post["sentences"] if s["facts"]]
+    sources = "".join(f'<tr><td>{escape(s["text"])}</td><td>' + "".join(
+        f'<div>“{escape(f["quote"])}” <a href="{escape(f["url"])}" rel="noreferrer">source</a></div>' for f in s["facts"])
+        + "</td></tr>" for s in used)
+
+    def button(decision, label):
+        return f'<form method="post" action="/review/{post["id"]}/{decision}"><button>{label}</button></form>'
+
+    if post["status"] == "draft":
+        end = f'{button("approved", "Approve")} {button("rejected", "Reject")}'
+    else:
+        end = f'<span class="quiet">{post["status"].capitalize()}</span>'
+    return f"""<div class="row"><details><summary><span>{escape(post["name"])}</span><span>{post["goal"].replace("_", " ").capitalize()}</span>
+<span>{escape(post["audience"])}</span><span class="quiet">{post["created"]}</span></summary>
+<div class="open"><h3>Post</h3><pre>{escape(post["body"])}</pre>
+<h3>Where the facts come from</h3>{f'<table class="pair"><tr><th>In the post</th><th>On the source page</th></tr>{sources}</table>' if used else '<p class="quiet">This post uses no facts.</p>'}</div></details>
+<div class="actions">{end}</div></div>"""
+
+
+HEAD = """<div class="row head"><div class="cols"><span>Company</span><span>Goal</span><span>Audience</span><span>Written</span></div>
+<div class="actions">Decision</div></div>"""
+
+
+def drafts(posts):
+    waiting = [p for p in posts if p["status"] == "draft"]
+    decided = [p for p in posts if p["status"] != "draft"]
+    return _layout("/drafts", len(waiting), f"""<h1>Drafts</h1>
+<p>A draft from the Writer is saved only after it passes the fact check. Click a row to read the post and its sources.</p>
+<h2>Waiting for your decision ({len(waiting)})</h2>{HEAD + "".join(map(_draft, waiting)) if waiting else '<p class="quiet">None right now.</p>'}
+<h2>Already decided ({len(decided)})</h2>{HEAD + "".join(map(_draft, decided)) if decided else '<p class="quiet">None yet.</p>'}""")
+
+
+def facts(rows, waiting):
+    items = "".join(f"""<div class="card"><strong>{escape(f["claim"])}</strong><blockquote>“{escape(f["quote"])}”</blockquote>
+<span class="quiet">{escape(f["name"])}, <a href="{escape(f["source_url"])}" rel="noreferrer">source page</a></span></div>""" for f in rows)
+    return _layout("/facts", waiting, f"""<h1>Facts ({len(rows)})</h1>
+<p>The Writer may only use these. Checked means the source page says it, not that it has been proven true.</p>
+{items or '<p class="quiet">None yet.</p>'}""")
+
+
+def logs(runs, waiting):
+    return _layout("/logs", waiting, f"<h1>Logs</h1><p>Open a run to see each step the agent took, newest first.</p>{_runs(runs)}")
+
+
+def guide(waiting):
+    terms = "".join(f"<dt>{term}</dt><dd>{meaning}</dd>" for term, meaning in TERMS.items())
+    states = "".join(f'<dt>{name.replace("_", " ").capitalize()}</dt><dd>{meaning}</dd>' for name, meaning in STATUS.items())
+    return _layout("/guide", waiting, f"<h1>Guide</h1><h2>What the words mean</h2><dl>{terms}</dl><h2>What each run status means</h2><dl>{states}</dl>")
+
+
+def _long(label, text):
+    text = str(text)
+    if len(text) <= 300:
+        return f"<pre>{escape(text)}</pre>"
+    return f'<details><summary class="quiet">{label} ({len(text):,} characters)</summary><pre>{escape(text)}</pre></details>'
+
+
+def _call(block, results):
+    try:
+        given = json.loads(block["arguments"])
+    except ValueError:
+        given = {"unreadable input": block["arguments"]}
+    if isinstance(given.get("sentences"), list):
+        given = {"draft": "\n".join(f'{s["text"]} {" ".join(s["facts"])}'.strip() for s in given["sentences"])}
+    asked = "".join(f'<div><span class="quiet">{escape(k.replace("_", " "))}:</span> {_long("Show", v)}</div>' for k, v in given.items())
+    result = results.get(block["call_id"])
+    if not result:
+        answer = '<p class="quiet">No answer was saved.</p>'
+    elif result["is_error"]:
+        answer = f'<p class="bad"><strong>Refused.</strong> The agent sees this and can try again:</p>{_long("Show the reason", result["content"])}'
+    else:
+        answer = f'<p class="good"><strong>Done.</strong></p>{_long("Show the result", result["content"])}'
+    return f'<div class="card"><strong>{escape(TOOLS.get(block["name"], block["name"]))}</strong>{asked}{answer}</div>'
+
+
+def log(run, waiting):
+    history = run["messages"]
+    results = {r["tool_use_id"]: r for m in history if m["role"] == "user" and isinstance(m["content"], list) for r in m["content"]}
+    turns = ""
+    for n, message in enumerate((m for m in history if m["role"] == "assistant"), 1):
+        turns += f"<h2>Turn {n}</h2>"
+        for block in message["content"]:
+            if block["type"] == "function_call":
+                turns += _call(block, results)
+            elif block["type"] == "message":
+                said = " ".join(c.get("text", "") for c in block["content"])
+                turns += f'<div class="card"><strong>Said</strong><pre>{escape(said)}</pre></div>'
+    task = f'<h2>What it was told</h2><div class="card">{_long("Show the task", history[0]["content"])}</div>' if history else ""
+    return _layout("/logs", waiting, f"""<p><a href="/logs">All logs</a></p><h1>{escape(run["agent"].capitalize())} for {escape(run["name"])}</h1>
+<p>{_status(run)} {STATUS[run["status"]]}</p>{_error(run)}
+<p class="quiet">Started {run["started"]}. {run["input_tokens"]:,} tokens in, {run["output_tokens"]:,} out. <a href="/runs/{run["id"]}">Raw data</a></p>
+{task}{turns or '<p class="quiet">No steps were saved.</p>'}""", refresh=run["status"] == "running")

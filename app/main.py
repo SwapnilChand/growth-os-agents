@@ -4,7 +4,6 @@ import hmac
 import json
 import os
 from contextlib import asynccontextmanager
-from html import escape
 from typing import Literal
 from urllib.parse import urlparse
 from uuid import UUID
@@ -15,7 +14,7 @@ from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, field_validator
 
-from app import agents
+from app import agents, page
 from app.db import apply_schema, conn
 from app.leads import save_lead
 
@@ -47,7 +46,7 @@ class NewClient(BaseModel):
 
 class NewCampaign(BaseModel):
     client_id: UUID
-    goal: Literal["sales", "hiring", "fundraising", "thought_leadership"]
+    goal: Literal["sales", "fundraising", "thought_leadership"]
     audience: str = Field(min_length=1)
     offer: str = Field(min_length=1)
     cta: str = Field(min_length=1, description="Call to action")
@@ -206,38 +205,61 @@ def review(post_id: UUID, decision: Literal["approved", "rejected"]):
         done = c.execute("UPDATE posts SET status = %s WHERE id = %s AND status = 'draft'", (decision, post_id)).rowcount
     if not done:
         raise HTTPException(409, "not waiting for review")
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/drafts", status_code=303)
+
+
+def rows(sql, *args):
+    with conn() as c:
+        c.row_factory = dict_row
+        return c.execute(sql, args).fetchall()
+
+
+def waiting():
+    return rows("SELECT count(*) AS n FROM posts WHERE status = 'draft'")[0]["n"]
+
+
+RUNS = """SELECT agent_runs.id, name, agent, status, messages, input_tokens, output_tokens, error,
+to_char(agent_runs.created_at, 'DD Mon, HH24:MI') AS started
+FROM agent_runs JOIN clients ON clients.id = client_id """
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def dashboard():
-    """Drafts waiting for a person, each sentence with its source."""
-    with conn() as c:
-        posts = c.execute("SELECT posts.id, name, body, sentences FROM posts JOIN clients ON clients.id = client_id "
-                          "WHERE status = 'draft' ORDER BY posts.created_at").fetchall()
-        runs = c.execute("SELECT agent_runs.id, name, agent, status, input_tokens, output_tokens, error FROM agent_runs "
-                         "JOIN clients ON clients.id = client_id ORDER BY agent_runs.created_at DESC LIMIT 10").fetchall()
+def home_page():
+    # A restart leaves its runs marked as running, so old ones are not counted.
+    counts = rows("SELECT (SELECT count(*) FROM facts) AS facts, "
+                  "(SELECT count(*) FROM agent_runs WHERE status = 'running' "
+                  "AND created_at > now() - interval '15 minutes') AS active, "
+                  "(SELECT count(*) FROM posts WHERE status = 'approved') AS approved")[0]
+    return page.home(rows(RUNS + "ORDER BY agent_runs.created_at DESC LIMIT 5"), counts | {"waiting": waiting()})
 
-    # Drafts and sources come from a model and from the web, so everything is escaped.
-    def sources(sentences):
-        return "".join(f'<li>{escape(s["text"])}' + "".join(
-            f'<blockquote>{escape(f["quote"])} <a href="{escape(f["url"])}" rel="noreferrer">source</a></blockquote>'
-            for f in s["facts"]) + "</li>" for s in sentences if s["facts"])
 
-    def button(post_id, decision, label):
-        return f'<form method="post" action="/review/{post_id}/{decision}"><button>{label}</button></form>'
+@app.get("/drafts", response_class=HTMLResponse, include_in_schema=False)
+def drafts_page():
+    return page.drafts(rows("SELECT posts.id, name, goal, audience, body, sentences, status, "
+                            "to_char(posts.created_at, 'DD Mon, HH24:MI') AS created "
+                            "FROM posts JOIN clients ON clients.id = posts.client_id JOIN campaigns ON campaigns.id = campaign_id "
+                            "ORDER BY status = 'draft' DESC, posts.created_at DESC LIMIT 200"))
 
-    post_html = "".join(f"<article><h2>{escape(name)} (demo draft, not published)</h2><pre>{escape(body)}</pre>"
-                        f"<details open><summary>Where the facts come from</summary><ul>{sources(sentences)}</ul></details>"
-                        f"{button(i, 'approved', 'Approve')} {button(i, 'rejected', 'Reject')}</article>"
-                        for i, name, body, sentences in posts)
-    run_html = "".join(f'<li><a href="/runs/{i}">{agent}</a> for {escape(n)}: {status}, {tin} tokens in, {tout} out '
-                       f'{escape(err or "")}</li>' for i, n, agent, status, tin, tout, err in runs)
-    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Growth OS review</title>
-<style>body{{font:16px/1.5 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}}
-form{{display:inline}} pre{{white-space:pre-wrap;font:inherit}} blockquote{{color:#555;margin:.25rem 1rem 1rem}}
-article{{border-bottom:1px solid #ccc;padding-bottom:1.5rem}}</style>
-<h1>Drafts waiting for review ({len(posts)})</h1>
-{post_html or "<p>None</p>"}
-<h2>Latest agent runs</h2><ul>{run_html or "<li>None</li>"}</ul></html>"""
+
+@app.get("/facts", response_class=HTMLResponse, include_in_schema=False)
+def facts_page():
+    return page.facts(rows("SELECT name, claim, quote, source_url FROM facts JOIN clients ON clients.id = client_id "
+                           "ORDER BY facts.created_at DESC LIMIT 200"), waiting())
+
+
+@app.get("/logs", response_class=HTMLResponse, include_in_schema=False)
+def logs_page():
+    return page.logs(rows(RUNS + "ORDER BY agent_runs.created_at DESC LIMIT 100"), waiting())
+
+
+@app.get("/logs/{run_id}", response_class=HTMLResponse, include_in_schema=False)
+def log_page(run_id: UUID):
+    found = rows(RUNS + "WHERE agent_runs.id = %s", run_id)
+    if not found:
+        raise HTTPException(404, "no such run")
+    return page.log(found[0], waiting())
+
+
+@app.get("/guide", response_class=HTMLResponse, include_in_schema=False)
+def guide_page():
+    return page.guide(waiting())

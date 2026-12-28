@@ -6,7 +6,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import openai
+from dotenv import load_dotenv
 
+load_dotenv()
 MODEL = os.environ.get("OPENAI_MODEL") or "gpt-6-luna"
 
 
