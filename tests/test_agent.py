@@ -56,9 +56,14 @@ def test_stops_at_the_step_limit():
 
 def test_a_reply_that_was_cut_short_runs_nothing():
     ran = []
-    cut_off = reply("incomplete", call("noop"))  # the call may be incomplete, so it must not run
-    assert run_agent("s", "t", [], {"noop": lambda: ran.append(1)}, fake(cut_off)) == "failed"
+    ask = fake(reply("incomplete", call("noop")), reply("end_turn"))
+    assert run_agent("s", "t", [], {"noop": lambda: ran.append(1)}, ask) == "done"
     assert not ran
+    assert ask.seen[1] == [{"role": "user", "content": "t"}]
+
+
+def test_a_failed_reply_stops_the_run():
+    assert run_agent("s", "t", [], {}, fake(reply("failed"))) == "failed"
 
 
 @pytest.fixture
