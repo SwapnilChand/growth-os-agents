@@ -1,4 +1,5 @@
-"""Fetch a public web page and return its readable text."""
+"""Search the web, and fetch public pages as readable text."""
+import os
 from html.parser import HTMLParser
 from urllib.parse import quote, urljoin, urlparse
 
@@ -47,6 +48,16 @@ def search_wikipedia(query: str) -> str:
     r.raise_for_status()
     return "\n".join(f"{hit['title']}: https://en.wikipedia.org/wiki/{quote(hit['title'].replace(' ', '_'))} - "
                      f"{html_to_text(hit['snippet'])}" for hit in r.json()["query"]["search"]) or "No results."
+
+
+def search_exa(query: str, site: str | None = None) -> list[dict]:
+    """Up to five pages, each with its url, title, publishedDate and text. Exa opens the sites, our server never does."""
+    body = {"query": query, "numResults": 5, "contents": {"text": {"maxCharacters": MAX_CHARS}}}
+    if site:
+        body["includeDomains"] = [site]
+    r = httpx.post("https://api.exa.ai/search", timeout=30, headers={"x-api-key": os.environ["EXA_API_KEY"]}, json=body)
+    r.raise_for_status()
+    return [p for p in r.json()["results"] if p.get("text") and p["url"].startswith("https://")]
 
 
 def fetch_text(url: str) -> str:

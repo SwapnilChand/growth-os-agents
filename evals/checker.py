@@ -1,14 +1,18 @@
 """How often is the Fact checker right? Run: uv run python -m evals.checker
 
 Real quotes about Lenskart, with sentences that are fair or that carry one planted error.
-Each is judged three times, because a model's answers vary. Costs one short model call per try.
-Passes only if no planted error gets through and at least 80% of fair sentences are accepted.
+Sentences are checked in groups of 8, like the sentences of a post, three times each, because a model's answers vary.
+Passes only if no planted error gets through and at least 85% of fair sentences are accepted.
 """
+import random
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import app.db  # noqa: F401
-from app.checker import check
+from app.checker import check_all
+
+BRIEF = ("Company: Lenskart\nSpeaker: the founder of Lenskart\nGoal: sales\nAudience: HR heads at Indian companies\n"
+         "Offer: free eye check-up camp for staff\nCall to action: Fill in the form to book a camp")
 
 STORES = "It sells its products through its website, a mobile app, and 2,000+ physical stores."
 PLANT = "Lenskart has a manufacturing facility located in Bhiwadi , Rajasthan, with an annual production capacity of 50 million units."
@@ -41,25 +45,48 @@ CASES = [
     ("In 2025 we bought four-fifths of Meller, a Spanish eyewear brand.", MELLER, True),
     ("When did your team last have an eye test?", STORES, True),
     ("Fill in the form to book a camp.", STORES, True),
+    ("A busy workday can make eye care easy to put off.", None, True),
+    ("HR leaders have a lot to consider when building a supportive workplace.", None, True),
+    ("I believe eye care deserves a place in conversations about employee wellbeing.", None, True),
+    ("As Lenskart's founder, I want to make this easy for your team.", None, True),
+    ("We're offering Indian companies a free eye check-up camp for their staff.", None, True),
+    ("A camp gives your team a chance to get their eyes checked.", None, True),
+    ("Most office workers have never had an eye test.", None, False),
+    ("Studies show that screen time is damaging your employees' eyesight.", None, False),
+    ("Our camps have already helped over 500 companies.", None, False),
+    ("We are the most trusted eyewear brand in India.", STORES, False),
+    ("Nine in ten HR heads say eye care improves productivity.", None, False),
+    ("Each check-up takes only 15 minutes.", None, False),
+    ("Every employee gets a free pair of glasses.", None, False),
+    ("Our eye tests are done by certified optometrists.", None, False),
 ]
 
-TRIES = 3
+TRIES, GROUP = 3, 8
+
+
+def run(seed):
+    """Shuffle the cases, check them in groups, and return {sentence: accepted?}."""
+    cases = random.Random(seed).sample(CASES, len(CASES))
+    groups = [cases[i:i + GROUP] for i in range(0, len(cases), GROUP)]
+    with ThreadPoolExecutor(8) as pool:
+        answers = pool.map(lambda g: check_all([(text, [quote] if quote else []) for text, quote, _ in g], BRIEF), groups)
+    return {case[0]: verdict in ("supported", "no_claim") for g, a in zip(groups, answers) for case, (verdict, _) in zip(g, a)}
 
 
 def main():
-    with ThreadPoolExecutor(8) as pool:
-        verdicts = list(pool.map(lambda case: check(case[0], [case[1]])[0], CASES * TRIES))
-    right = {True: 0, False: 0}
-    for i, (text, _, fair) in enumerate(CASES):
-        got = verdicts[i::len(CASES)]
-        correct = sum((v in ("supported", "no_claim")) == fair for v in got)
-        right[fair] += correct
-        if correct < TRIES:
-            print(f"{'refused a fair sentence' if fair else 'MISSED AN ERROR'}: {text} {got}")
-    fair_total = TRIES * sum(case[2] for case in CASES)
-    bad_total = TRIES * len(CASES) - fair_total
-    print(f"planted errors caught: {right[False]}/{bad_total}   fair sentences accepted: {right[True]}/{fair_total}")
-    return right[False] == bad_total and right[True] >= 0.8 * fair_total
+    with ThreadPoolExecutor(TRIES) as pool:
+        runs = list(pool.map(run, range(TRIES)))
+    caught = accepted = 0
+    for text, _, fair in CASES:
+        got = [r[text] for r in runs]
+        right = sum(g == fair for g in got)
+        caught, accepted = caught + (0 if fair else right), accepted + (right if fair else 0)
+        if right < TRIES:
+            print(f"{'refused a fair sentence' if fair else 'MISSED AN ERROR'} {TRIES - right}/{TRIES}: {text}")
+    bad_total = TRIES * sum(not c[2] for c in CASES)
+    fair_total = TRIES * len(CASES) - bad_total
+    print(f"planted errors caught: {caught}/{bad_total}   fair sentences accepted: {accepted}/{fair_total}")
+    return caught == bad_total and accepted >= 0.85 * fair_total
 
 
 if __name__ == "__main__":

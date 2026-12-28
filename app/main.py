@@ -3,18 +3,20 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 from contextlib import asynccontextmanager
 from typing import Literal
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from uuid import UUID
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from app import agents, page
+from app import page, worker
 from app.db import apply_schema, conn
 from app.leads import save_lead
 
@@ -27,6 +29,26 @@ async def lifespan(_):
 
 app = FastAPI(title="Growth OS", lifespan=lifespan,
               description="Researches a company, drafts posts from checked facts, and traces each lead to its post.")
+
+
+def reviewer(request: Request, login: HTTPBasicCredentials = Depends(HTTPBasic())) -> str:
+    """Who is asking. REVIEWERS in .env lists name:password pairs, separated by commas."""
+    pairs = (pair.strip().partition(":") for pair in os.environ.get("REVIEWERS", "").split(","))
+    passwords = {name: password for name, _, password in pairs if name and password}
+    known = passwords.get(login.username, "")
+    # Passwords are plain text in .env, fine for a few reviewers. Use hashes or single sign-on beyond that.
+    if not known or not secrets.compare_digest(login.password.encode(), known.encode()):
+        raise HTTPException(401, "sign in to continue", headers={"WWW-Authenticate": "Basic"})
+    # A browser sends the saved password with every request, even one that another site triggers.
+    # Sec-Fetch-Site says where a request came from. Browsers that leave it out still send Origin.
+    site, origin = request.headers.get("sec-fetch-site"), request.headers.get("origin")
+    foreign = site not in ("same-origin", "none") if site else bool(origin) and urlparse(origin).netloc != request.headers.get("host")
+    if request.method != "GET" and foreign:
+        raise HTTPException(403, "this request came from another site")
+    return login.username
+
+
+private = APIRouter(dependencies=[Depends(reviewer)])
 
 
 class NewClient(BaseModel):
@@ -70,7 +92,7 @@ def health():
     return {"ok": True}
 
 
-@app.post("/clients", response_model=Created, status_code=201)
+@private.post("/clients", response_model=Created, status_code=201)
 def create_client(body: NewClient):
     """Add a company. Its website must be new."""
     try:
@@ -82,7 +104,7 @@ def create_client(body: NewClient):
     return {"id": row[0]}
 
 
-@app.post("/campaigns", response_model=Created, status_code=201)
+@private.post("/campaigns", response_model=Created, status_code=201)
 def create_campaign(body: NewCampaign):
     """Add a campaign: one goal, for one audience."""
     try:
@@ -95,7 +117,7 @@ def create_campaign(body: NewCampaign):
     return {"id": row[0]}
 
 
-@app.post("/campaigns/{campaign_id}/posts", response_model=Created, status_code=201)
+@private.post("/campaigns/{campaign_id}/posts", response_model=Created, status_code=201)
 def create_post(campaign_id: UUID, body: NewPost):
     """Add a post by hand. Its id goes in the form link as post_id."""
     with conn() as c:
@@ -108,7 +130,7 @@ def create_post(campaign_id: UUID, body: NewPost):
     return {"id": row[0]}
 
 
-@app.get("/campaigns/{campaign_id}/funnel", response_model=Funnel)
+@private.get("/campaigns/{campaign_id}/funnel", response_model=Funnel)
 def funnel(campaign_id: UUID):
     """Count a campaign's posts and the leads they brought."""
     with conn() as c:
@@ -118,40 +140,41 @@ def funnel(campaign_id: UUID):
     return {"posts": posts, "leads": leads}
 
 
-@app.post("/clients/{client_id}/research", response_model=Created, status_code=202)
-def start_research(client_id: UUID, tasks: BackgroundTasks):
-    """Start the Researcher. It saves only facts that pass every check."""
+@private.post("/clients/{client_id}/research", response_model=Created, status_code=202)
+def start_research(client_id: UUID):
+    """Queue the Researcher. It saves only facts that pass every check."""
     with conn() as c:
         client = c.execute("SELECT name, website FROM clients WHERE id = %s", (client_id,)).fetchone()
     if not client:
         raise HTTPException(404, "no such client")
-    run_id = agents.start_run(client_id, "researcher")
-    tasks.add_task(agents.research, run_id, client_id, *client)
-    return {"id": run_id}
+    return {"id": worker.enqueue(client_id, "researcher", client_id, *client)}
 
 
-@app.post("/campaigns/{campaign_id}/write", response_model=Created, status_code=202)
-def start_writing(campaign_id: UUID, tasks: BackgroundTasks):
-    """Start the Writer. A draft that passes every check waits for a person."""
+@private.post("/campaigns/{campaign_id}/write", response_model=Created, status_code=202)
+def start_writing(campaign_id: UUID):
+    """Queue the Writer. A draft that passes every check waits for a person."""
     with conn() as c:
         row = c.execute("SELECT clients.id, clients.name, goal, audience, offer, cta FROM campaigns "
                         "JOIN clients ON clients.id = client_id WHERE campaigns.id = %s", (campaign_id,)).fetchone()
-    if not row:
-        raise HTTPException(404, "no such campaign")
-    client_id, *brief = row
-    run_id = agents.start_run(client_id, "writer")
-    tasks.add_task(agents.write, run_id, client_id, campaign_id, *brief)
-    return {"id": run_id}
+        if not row:
+            raise HTTPException(404, "no such campaign")
+        client_id, *brief = row
+        if not c.execute("SELECT 1 FROM facts WHERE client_id = %s LIMIT 1", (client_id,)).fetchone():
+            raise HTTPException(409, "no checked facts yet: research this company first")
+    return {"id": worker.enqueue(client_id, "writer", client_id, campaign_id, *brief)}
 
 
-@app.get("/runs/{run_id}")
+@private.get("/runs/{run_id}")
 def get_run(run_id: UUID):
-    """One agent run: status, tokens and full message history."""
+    """One agent run: status, tokens and full message history. It is 'queued' until a worker takes it."""
     with conn() as c:
         c.row_factory = dict_row
-        run = c.execute("SELECT * FROM agent_runs WHERE id = %s", (run_id,)).fetchone()
+        run = c.execute("SELECT agent_runs.*, EXISTS (SELECT 1 FROM jobs WHERE run_id = agent_runs.id "
+                        "AND lease_until IS NULL) AS waiting FROM agent_runs WHERE id = %s", (run_id,)).fetchone()
     if not run:
         raise HTTPException(404, "no such run")
+    if run.pop("waiting"):
+        run["status"] = "queued"
     return run
 
 
@@ -176,11 +199,14 @@ async def form_webhook(request: Request):
     """Receive a Tally form response and save it as a lead, once."""
     raw = await request.body()
     secret = os.environ.get("TALLY_SIGNING_SECRET")
-    if secret:
-        expected = base64.b64encode(hmac.new(secret.encode(), raw, hashlib.sha256).digest())
-        if not hmac.compare_digest(expected, request.headers.get("tally-signature", "").encode()):
-            raise HTTPException(401, "bad signature")
+    if not secret:
+        raise HTTPException(503, "set TALLY_SIGNING_SECRET before accepting forms")
+    expected = base64.b64encode(hmac.new(secret.encode(), raw, hashlib.sha256).digest())
+    if not hmac.compare_digest(expected, request.headers.get("tally-signature", "").encode()):
+        raise HTTPException(401, "bad signature")
     try:
+        if b"\\u0000" in raw:
+            raise ValueError("Postgres cannot store this character")
         data = json.loads(raw)["data"]
         submission_id = str(data["submissionId"])
         post_text, answers = read_answers(data["fields"])
@@ -198,14 +224,21 @@ async def form_webhook(request: Request):
     return {"new": new}
 
 
-@app.post("/review/{post_id}/{decision}")
-def review(post_id: UUID, decision: Literal["approved", "rejected"]):
-    """A person approves or rejects a draft. No agent can call this."""
+@private.post("/review/{post_id}/{decision}")
+def review(post_id: UUID, decision: Literal["approved", "rejected"], company: UUID | None = None, who: str = Depends(reviewer)):
+    """A signed-in person approves or rejects a draft, and we record who. No agent can call this."""
     with conn() as c:
-        done = c.execute("UPDATE posts SET status = %s WHERE id = %s AND status = 'draft'", (decision, post_id)).rowcount
+        done = c.execute("UPDATE posts SET status = %s, reviewed_by = %s, reviewed_at = now() "
+                         "WHERE id = %s AND status = 'draft'", (decision, who, post_id)).rowcount
     if not done:
         raise HTTPException(409, "not waiting for review")
-    return RedirectResponse("/drafts", status_code=303)
+    return RedirectResponse(f"/drafts?company={company}" if company else "/drafts", status_code=303)
+
+
+RUNS = """SELECT agent_runs.id, name, agent, messages, input_tokens, output_tokens, error,
+to_char(agent_runs.created_at, 'DD Mon, HH24:MI') AS started,
+CASE WHEN EXISTS (SELECT 1 FROM jobs WHERE run_id = agent_runs.id AND lease_until IS NULL) THEN 'queued' ELSE status END AS status
+FROM agent_runs JOIN clients ON clients.id = client_id """
 
 
 def rows(sql, *args):
@@ -214,52 +247,96 @@ def rows(sql, *args):
         return c.execute(sql, args).fetchall()
 
 
-def waiting():
-    return rows("SELECT count(*) AS n FROM posts WHERE status = 'draft'")[0]["n"]
+def chosen(company: str = "") -> UUID | None:
+    """The company picked in the sidebar, or None for all of them."""
+    try:
+        found = rows("SELECT id FROM clients WHERE id = %s", UUID(company))
+    except ValueError:
+        return None
+    return found[0]["id"] if found else None
 
 
-RUNS = """SELECT agent_runs.id, name, agent, status, messages, input_tokens, output_tokens, error,
-to_char(agent_runs.created_at, 'DD Mon, HH24:MI') AS started
-FROM agent_runs JOIN clients ON clients.id = client_id """
+def menu(company=None):
+    """What the sidebar shows on every page."""
+    return {"company": company, "companies": rows("SELECT id, name FROM clients ORDER BY lower(name), created_at"),
+            "waiting": rows("SELECT count(*) AS n FROM posts WHERE status = 'draft' AND client_id = coalesce(%s, client_id)",
+                            company)[0]["n"]}
 
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def home_page():
-    # A restart leaves its runs marked as running, so old ones are not counted.
-    counts = rows("SELECT (SELECT count(*) FROM facts) AS facts, "
-                  "(SELECT count(*) FROM agent_runs WHERE status = 'running' "
-                  "AND created_at > now() - interval '15 minutes') AS active, "
-                  "(SELECT count(*) FROM posts WHERE status = 'approved') AS approved")[0]
-    return page.home(rows(RUNS + "ORDER BY agent_runs.created_at DESC LIMIT 5"), counts | {"waiting": waiting()})
+@private.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home_page(company: UUID | None = Depends(chosen)):
+    counts = rows("SELECT (SELECT count(*) FROM facts WHERE client_id = coalesce(%s, client_id)) AS facts, "
+                  "(SELECT count(*) FROM agent_runs WHERE status = 'running' AND client_id = coalesce(%s, client_id)) AS active, "
+                  "(SELECT count(*) FROM posts WHERE status = 'approved' AND client_id = coalesce(%s, client_id)) AS approved",
+                  company, company, company)[0]
+    side = menu(company)
+    return page.home(rows(RUNS + "WHERE client_id = coalesce(%s, client_id) ORDER BY agent_runs.created_at DESC LIMIT 5", company),
+                     counts | {"waiting": side["waiting"]}, side)
 
 
-@app.get("/drafts", response_class=HTMLResponse, include_in_schema=False)
-def drafts_page():
-    return page.drafts(rows("SELECT posts.id, name, goal, audience, body, sentences, status, "
-                            "to_char(posts.created_at, 'DD Mon, HH24:MI') AS created "
+def show_companies(company=None, problem="", name="", website="", status_code=200):
+    found = rows("SELECT co.id, co.name, co.website, (SELECT count(*) FROM facts WHERE client_id = co.id) AS facts, "
+                 "last.id AS run_id, last.status FROM clients AS co LEFT JOIN LATERAL ("
+                 + RUNS + "WHERE client_id = co.id AND agent = 'researcher' ORDER BY agent_runs.created_at DESC LIMIT 1"
+                 ") AS last ON true ORDER BY co.created_at DESC LIMIT 200")
+    return HTMLResponse(page.companies(found, menu(company), problem, name, website), status_code)
+
+
+@private.get("/companies", response_class=HTMLResponse, include_in_schema=False)
+def companies_page(company: UUID | None = Depends(chosen)):
+    return show_companies(company)
+
+
+@private.post("/companies", include_in_schema=False)
+async def add_company(request: Request):
+    form = parse_qs((await request.body()).decode(errors="replace"))
+    name, website = (form.get(field, [""])[0].strip() for field in ("name", "website"))
+    try:
+        client = create_client(NewClient(name=name, website=website))
+    except ValidationError:
+        return show_companies(None, "Enter a company name and a website, such as lenskart.com.", name, website, 422)
+    except HTTPException:
+        return show_companies(None, "A company with this website is already in the list below.", name, website, 409)
+    return research_company(client["id"])
+
+
+@private.post("/companies/{client_id}/research", include_in_schema=False)
+def research_company(client_id: UUID):
+    return RedirectResponse(f"/logs/{start_research(client_id)['id']}?company={client_id}", status_code=303)
+
+
+# These lists show the newest rows only. Add page numbers when people need older ones.
+@private.get("/drafts", response_class=HTMLResponse, include_in_schema=False)
+def drafts_page(company: UUID | None = Depends(chosen)):
+    return page.drafts(rows("SELECT posts.id, name, goal, audience, body, sentences, editor_notes, status, reviewed_by, "
+                            "to_char(posts.created_at, 'DD Mon, HH24:MI') AS created, to_char(reviewed_at, 'DD Mon, HH24:MI') AS reviewed "
                             "FROM posts JOIN clients ON clients.id = posts.client_id JOIN campaigns ON campaigns.id = campaign_id "
-                            "ORDER BY status = 'draft' DESC, posts.created_at DESC LIMIT 200"))
+                            "WHERE posts.client_id = coalesce(%s, posts.client_id) "
+                            "ORDER BY status = 'draft' DESC, posts.created_at DESC LIMIT 200", company), menu(company))
 
 
-@app.get("/facts", response_class=HTMLResponse, include_in_schema=False)
-def facts_page():
+@private.get("/facts", response_class=HTMLResponse, include_in_schema=False)
+def facts_page(company: UUID | None = Depends(chosen)):
     return page.facts(rows("SELECT name, claim, quote, source_url FROM facts JOIN clients ON clients.id = client_id "
-                           "ORDER BY facts.created_at DESC LIMIT 200"), waiting())
+                           "WHERE client_id = coalesce(%s, client_id) ORDER BY facts.created_at DESC LIMIT 200", company), menu(company))
 
 
-@app.get("/logs", response_class=HTMLResponse, include_in_schema=False)
-def logs_page():
-    return page.logs(rows(RUNS + "ORDER BY agent_runs.created_at DESC LIMIT 100"), waiting())
+@private.get("/logs", response_class=HTMLResponse, include_in_schema=False)
+def logs_page(company: UUID | None = Depends(chosen)):
+    return page.logs(rows(RUNS + "WHERE client_id = coalesce(%s, client_id) ORDER BY agent_runs.created_at DESC LIMIT 100", company), menu(company))
 
 
-@app.get("/logs/{run_id}", response_class=HTMLResponse, include_in_schema=False)
-def log_page(run_id: UUID):
+@private.get("/logs/{run_id}", response_class=HTMLResponse, include_in_schema=False)
+def log_page(run_id: UUID, company: UUID | None = Depends(chosen)):
     found = rows(RUNS + "WHERE agent_runs.id = %s", run_id)
     if not found:
         raise HTTPException(404, "no such run")
-    return page.log(found[0], waiting())
+    return page.log(found[0], menu(company))
 
 
-@app.get("/guide", response_class=HTMLResponse, include_in_schema=False)
-def guide_page():
-    return page.guide(waiting())
+@private.get("/guide", response_class=HTMLResponse, include_in_schema=False)
+def guide_page(company: UUID | None = Depends(chosen)):
+    return page.guide(menu(company))
+
+
+app.include_router(private)

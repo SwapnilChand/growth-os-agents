@@ -58,3 +58,25 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 	error text,
 	created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- An agent run waiting for the worker. The row is deleted when the run finishes.
+CREATE TABLE IF NOT EXISTS jobs (
+	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	run_id uuid NOT NULL REFERENCES agent_runs(id),
+	args jsonb NOT NULL,
+	attempts int NOT NULL DEFAULT 0,
+	lease_until timestamptz, -- empty until a worker takes the job; after this time another worker may take it
+	created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Columns added after the first version. A table that already exists gets them here.
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS editor_notes jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS reviewed_by text;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
+-- The run that wrote the post. UNIQUE, so a run that is tried again cannot save a second draft.
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS run_id uuid UNIQUE REFERENCES agent_runs(id);
+-- Hiring is no longer a goal. A table that already exists needs its rule replaced.
+ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS campaigns_goal_check;
+ALTER TABLE campaigns ADD CONSTRAINT campaigns_goal_check CHECK (goal IN ('sales', 'fundraising', 'thought_leadership'));
+-- A company can have one research run at a time, so a double click cannot start two.
+CREATE UNIQUE INDEX IF NOT EXISTS one_research_per_client ON agent_runs (client_id) WHERE agent = 'researcher' AND status = 'running';

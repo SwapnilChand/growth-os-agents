@@ -6,6 +6,7 @@ from app import page
 
 BAD = '"><script>alert(1)</script>'
 COUNTS = {"facts": 0, "active": 0, "waiting": 0, "approved": 0}
+MENU = {"waiting": 0, "company": None, "companies": [{"id": "c1", "name": BAD}]}
 
 
 def run(**changes):
@@ -15,7 +16,7 @@ def run(**changes):
 
 def post(**changes):
     return {"id": "p1", "name": "Lenskart", "goal": "sales", "audience": "HR heads", "body": "Hi", "status": "draft",
-            "sentences": [], "created": "27 Dec, 15:50"} | changes
+            "editor_notes": [], "sentences": [], "created": "27 Dec, 15:50", "reviewed_by": None, "reviewed": None} | changes
 
 
 def call(arguments, result=None):
@@ -28,25 +29,25 @@ def call(arguments, result=None):
 
 
 def test_every_page_escapes_what_a_model_or_the_web_wrote():
-    bad_post = post(name=BAD, body=BAD, audience=BAD,
+    bad_post = post(name=BAD, body=BAD, audience=BAD, editor_notes=[BAD], reviewed_by=BAD,
                     sentences=[{"text": BAD, "facts": [{"quote": BAD, "url": BAD}]}])
     bad_run = run(name=BAD, error=BAD, messages=call(json.dumps({BAD: BAD}), {"content": BAD, "is_error": True}))
-    pages = [page.home([bad_run], COUNTS), page.drafts([bad_post, bad_post | {"status": "approved"}]), page.logs([bad_run], 0),
-             page.log(bad_run, 0), page.facts([{"name": BAD, "claim": BAD, "quote": BAD, "source_url": BAD}], 0)]
+    pages = [page.home([bad_run], COUNTS, MENU), page.drafts([bad_post, bad_post | {"status": "approved"}], MENU), page.logs([bad_run], MENU),
+             page.log(bad_run, MENU), page.facts([{"name": BAD, "claim": BAD, "quote": BAD, "source_url": BAD}], MENU)]
     for html in pages:
         assert "<script" not in html and "&lt;script" in html
 
 
 def test_home_says_what_to_do_next():
-    assert "Start with research" in page.home([], COUNTS)
-    assert "refreshes every 5 seconds" in page.home([run(status="running")], COUNTS | {"active": 1})
-    assert "Review the drafts" in page.home([run()], COUNTS | {"facts": 5, "waiting": 1})
+    assert "Start with research" in page.home([], COUNTS, MENU)
+    assert "refreshes every 5 seconds" in page.home([run(status="running")], COUNTS | {"active": 1}, MENU)
+    assert "Review the drafts" in page.home([run()], COUNTS | {"facts": 5, "waiting": 1}, MENU)
 
 
 def test_only_a_waiting_draft_has_buttons():
-    assert page.drafts([post()]).count("<button>") == 2
-    decided = page.drafts([post(status="approved")])
-    assert "<button>" not in decided and "Approved</span>" in decided
+    assert page.drafts([post()], MENU).count('action="/review/') == 2
+    decided = page.drafts([post(status="approved", reviewed_by="asha", reviewed="27 Dec, 16:10")], MENU)
+    assert 'action="/review/' not in decided and "Approved by asha, 27 Dec, 16:10" in decided
 
 
 @pytest.mark.parametrize("arguments, result, shown", [
@@ -56,5 +57,5 @@ def test_only_a_waiting_draft_has_buttons():
     ('{"claim": "x', None, "unreadable input"),
 ])
 def test_a_log_shows_each_step_and_its_answer(arguments, result, shown):
-    html = page.log(run(messages=call(arguments, result)), 0)
+    html = page.log(run(messages=call(arguments, result)), MENU)
     assert "Turn 1" in html and shown in html and "gAAAA" not in html

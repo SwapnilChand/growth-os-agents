@@ -29,3 +29,32 @@ def test_agent_can_only_open_allowed_sites():
                 "https://en.wikipedia.org:8443/"):
         with pytest.raises(ValueError):
             check_allowed(bad)
+
+
+def test_fact_checker_asks_once_for_the_whole_post_and_passes_on_the_number_warning(monkeypatch):
+    from app import checker
+    asked = []
+
+    def fake_model(system, text, schema):
+        asked.append(text)
+        return {"checks": [{"n": 1, "reasoning": "r", "verdict": "supported"}, {"n": 2, "reasoning": "r", "verdict": "no_claim"}]}
+    monkeypatch.setattr(checker, "ask_json", fake_model)
+    pairs = [("We run 3,000 stores.", ["It runs 2,500 stores"]), ("Book a call.", [])]
+    assert checker.check_all(pairs, "the brief") == [("supported", "r"), ("no_claim", "r")]
+    assert len(asked) == 1 and "Warning" in asked[0] and "3000" in asked[0] and "the brief" in asked[0]
+
+
+def test_fact_checker_fails_loudly_if_a_sentence_gets_no_answer(monkeypatch):
+    from app import checker
+    monkeypatch.setattr(checker, "ask_json", lambda *a: {"checks": []})
+    with pytest.raises(RuntimeError):
+        checker.check_all([("We run 2,500 stores.", ["It runs 2,500 stores"])])
+
+
+def test_editor_passes_only_when_every_rule_is_ok(monkeypatch):
+    from app import editor
+    answer = {name: {"ok": True, "note": ""} for name in editor.RULES}
+    monkeypatch.setattr(editor, "ask_json", lambda *a: answer)
+    assert editor.review("post", "brief") == []
+    answer["voice"] = {"ok": False, "note": "too formal"}
+    assert editor.review("post", "brief") == ["voice: too formal"]

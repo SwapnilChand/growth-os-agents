@@ -2,16 +2,22 @@
 
 give it a company, it researches it, drafts a linkedin post using only facts it can prove, and tracks which post a lead came from. a person approves every draft. nothing gets posted to linkedin by itself.
 
-testing it with Lenskart for now.
+testing it with Lenskart for now. this branch is the full version, `main` has the basic one.
 
 ## how it works
-- **researcher**: agent that reads wikipedia and saves facts. every fact needs an exact quote from the page
+- **researcher**: agent that searches the web with [exa](https://exa.ai), reads pages and saves facts. every fact needs an exact quote from the page. with no exa key it uses wikipedia
 - **writer**: agent that turns those facts + a campaign into a post
-- **fact checker**: separate llm call that checks each sentence against its quotes. if one fails, the whole draft goes back to the writer
+- **fact checker**: separate llm call that checks every sentence of the post against its quotes. if one fails, the draft goes back to the writer
+- **prose** (optional): a [writing model](https://labs.slashy.com/prose) that rewords the draft. the fact checker runs again on the new wording, and a sentence that fails goes back to how it was
+- **editor**: leaves notes on the writing for whoever reviews it. never blocks a post
+- **langfuse** (optional): every openai call goes through its gateway, so we can see what each run costs
 - **you**: approve or reject on the dashboard. agents have no tool to approve anything
 - **leads**: a tally form with a hidden `post_id` hits a webhook, so each lead links back to its post
 
 both agents use the same loop in `app/loop.py`: ask the model, run the tools it asks for, send back the results, repeat. max 8 turns. if a reply gets cut off it is not saved, we just ask again.
+
+## grounding
+exa only finds the pages. our code checks that every quote is really on the page, then the fact checker checks each sentence against those quotes. this proves the page says it, not that it is true.
 
 ## run it
 needs python 3.11+, [uv](https://docs.astral.sh/uv/) and postgres installed locally.
@@ -20,16 +26,16 @@ needs python 3.11+, [uv](https://docs.astral.sh/uv/) and postgres installed loca
 cp .env.example .env
 ./db.sh start
 uv run uvicorn app.main:app --reload
+uv run python -m app.worker   # in a second terminal
 ```
 
-in `.env` set `DATABASE_URL=postgresql://growth@localhost:5433/growth` and your `OPENAI_API_KEY`.
+in `.env` set `DATABASE_URL=postgresql://growth@localhost:5433/growth`, your `OPENAI_API_KEY`, and `REVIEWERS=name:password` to log in. the exa, slashy and langfuse keys are optional.
 
-dashboard is on http://localhost:8000 and the api is on http://localhost:8000/docs. on the api page:
-1. `POST /clients` with a name and website
-2. `POST /clients/{client_id}/research`, takes about a minute
-3. `POST /campaigns` with the goal, audience, offer and cta
-4. `POST /campaigns/{campaign_id}/write`
-5. open Drafts and approve or reject
+dashboard is on http://localhost:8000 and the api is on http://localhost:8000/docs.
+1. add a company on the Companies page. research starts by itself and takes a minute or two
+2. on the api page, `POST /campaigns` with the goal, audience, offer and cta
+3. then `POST /campaigns/{campaign_id}/write`
+4. open Drafts and approve or reject
 
 tests: `uv run pytest` (needs the db running, no openai calls)
 
@@ -37,19 +43,21 @@ fact checker eval: `uv run python -m evals.checker` (calls openai)
 
 ## dashboard
 - **home**: latest run, counts and what to do next
+- **companies**: add one, see its facts and research it again
 - **drafts**: each post with the quote behind every fact
 - **facts**: everything the researcher saved
 - **logs**: every step an agent took, including what got refused and why
 - **guide**: what the words mean
 
+the dropdown in the sidebar filters by company.
+
+## can add next
+- **google check grounding**: a second opinion on the facts
+- **buffer**: post to linkedin and other places from one api, after approval
+- **apollo**: know more about a lead, like their role and company size
+
 ## TODO
-- job queue with a separate worker. right now runs live inside the server, so a restart kills them
-- login. there is none yet, so only run it locally
-- stop double runs when research is clicked twice
-- check the whole post in one call instead of one call per sentence
-- something that judges the writing, not just the facts
-- sources other than wikipedia
+- campaigns from the dashboard, they need the api page for now
+- stop double runs for the writer
 - images for posts
 - docker, ci and deployment
-
-a fact being "checked" means the page says it, not that it is true.
