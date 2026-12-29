@@ -58,7 +58,7 @@ the dropdown in the sidebar filters by company.
 - **client uploads**: the client adds photos, videos and notes from an event, and posts get built around it. an event gives a post a reason to exist
 - **ai images and videos**: made only where they help, in the brand's own colours and style. each one goes through a quality check and a person, and never a fake photo of something that looks real
 - **google check grounding**: a second opinion on the facts
-- **buffer**: one click to post to linkedin and other places, after approval
+- **post button**: one click to post an approved draft to linkedin, using buffer or linkedin's own api (that one needs linkedin to approve the app first). for now you copy and post it by hand
 - **apollo**: know more about a lead, like their role and company size
 
 ## TODO
