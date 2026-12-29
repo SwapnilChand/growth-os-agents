@@ -14,7 +14,7 @@ First decide whether the sentence makes a specific claim. Specific claims are: n
 For each specific claim compare its number, unit, what is counted, time period, who, and how certain it is: planned is not done, capacity is not output, a part is not the whole, a company's valuation is not the price paid.
 
 A source may come with context: real text from the same page. Use it only to work out what the quote is about, such as the company, the year or the quarter. It is not a source for other claims or numbers.
-Indian companies name a financial year after the year it ends: FY27 is April 2026 to March 2027, and its Q2 is July to September 2026.
+Indian companies name a financial year after the year it ends: FY27 is April 2026 to March 2027. Its Q1 is April to June 2026, Q2 July to September 2026, Q3 October to December 2026, Q4 January to March 2027. A figure for one quarter does not support a sentence about another quarter or the whole year.
 
 Verdict for each sentence:
 - supported: every specific claim follows from its sources. Rewording, exact unit conversion and fair rounding are fine.

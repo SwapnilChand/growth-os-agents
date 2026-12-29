@@ -14,7 +14,7 @@ STATUS = {
 }
 
 TERMS = {
-    "Growth OS": "This system. It takes a company, finds facts about it, drafts LinkedIn posts for its founder, and records which post each lead came from.",
+    "Growth OS": "This system. It takes a company, finds facts about it, drafts posts for its LinkedIn page, and records which post each lead came from.",
     "Agent": "An AI model that is given a goal and a few tools, and chooses its own next step. It gets at most 8 turns.",
     "Researcher": "The agent that searches the web, reads pages about the company and saves facts.",
     "Writer": "The agent that turns checked facts and a campaign into a draft post.",

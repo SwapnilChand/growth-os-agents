@@ -1,5 +1,6 @@
 """Search the web, and fetch public pages as readable text."""
 import os
+import time
 from html.parser import HTMLParser
 from urllib.parse import quote, urljoin, urlparse
 
@@ -55,8 +56,17 @@ def search_exa(query: str, site: str | None = None) -> list[dict]:
     body = {"query": query, "numResults": 5, "contents": {"text": {"maxCharacters": MAX_CHARS}}}
     if site:
         body["includeDomains"] = [site]
-    r = httpx.post("https://api.exa.ai/search", timeout=30, headers={"x-api-key": os.environ["EXA_API_KEY"]}, json=body)
-    r.raise_for_status()
+    for last_try in (False, True):
+        try:
+            r = httpx.post("https://api.exa.ai/search", timeout=30, headers={"x-api-key": os.environ["EXA_API_KEY"]}, json=body)
+            r.raise_for_status()
+            break
+        except httpx.HTTPError as e:
+            # Try again only if it may work the second time. A wrong key or a bad request fails the same way again.
+            brief = isinstance(e, httpx.TransportError) or e.response.status_code == 429 or e.response.status_code >= 500
+            if last_try or not brief:
+                raise
+            time.sleep(1)
     return [p for p in r.json()["results"] if p.get("text") and p["url"].startswith("https://")]
 
 

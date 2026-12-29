@@ -4,7 +4,7 @@ import re
 
 import openai
 
-PROMPT = """Reword this LinkedIn post so it sounds like a founder talking. It is given as numbered sentences.
+PROMPT = """Reword this LinkedIn post in plain, natural words. A company is speaking on its own page, so keep we, our and us, and never use I, me, my or DM. It is given as numbered sentences.
 Return the same numbered sentences, one per line, with the same count and order.
 Keep every name, number, date and claim exactly as it is. Add nothing new. Return only the numbered lines.
 

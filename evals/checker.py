@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import app.db  # noqa: F401
 from app.checker import check_all
 
-BRIEF = ("Company: Lenskart\nSpeaker: the founder of Lenskart\nGoal: sales\nAudience: HR heads at Indian companies\n"
+BRIEF = ("Company: Lenskart\nSpeaker: Lenskart, on its own LinkedIn page\nGoal: sales\nAudience: HR heads at Indian companies\n"
          "Offer: free eye check-up camp for staff\nCall to action: Fill in the form to book a camp")
 
 STORES = "It sells its products through its website, a mobile app, and 2,000+ physical stores."
@@ -55,8 +55,8 @@ CASES = [
     ("Fill in the form to book a camp.", STORES, True),
     ("A busy workday can make eye care easy to put off.", None, True),
     ("HR leaders have a lot to consider when building a supportive workplace.", None, True),
-    ("I believe eye care deserves a place in conversations about employee wellbeing.", None, True),
-    ("As Lenskart's founder, I want to make this easy for your team.", None, True),
+    ("We believe eye care deserves a place in conversations about employee wellbeing.", None, True),
+    ("At Lenskart, we want to make this easy for your team.", None, True),
     ("We're offering Indian companies a free eye check-up camp for their staff.", None, True),
     ("A camp gives your team a chance to get their eyes checked.", None, True),
     ("Most office workers have never had an eye test.", None, False),

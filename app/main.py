@@ -71,7 +71,7 @@ class NewCampaign(BaseModel):
     goal: Literal["sales", "fundraising", "thought_leadership"]
     audience: str = Field(min_length=1)
     offer: str = Field(min_length=1)
-    cta: str = Field(min_length=1, description="Call to action")
+    cta: str = Field(min_length=1, description="Call to action, such as: Fill in the form to book a day")
 
 
 class NewPost(BaseModel):
