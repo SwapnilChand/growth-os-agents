@@ -54,6 +54,8 @@ the dropdown in the sidebar filters by company.
 ## can add next
 - **auto campaigns**: an agent that reads the facts and suggests campaigns, then drafts start on their own. a person still confirms the offer, since that's a promise the company has to keep
 - **editor in the dashboard**: edit the suggested posts per campaign. an edited post goes through the fact checker again
+- **client uploads**: the client adds photos, videos and notes from an event, and posts get built around it. an event gives a post a reason to exist
+- **ai images and videos**: made only where they help, in the brand's own colours and style. each one goes through a quality check and a person, and never a fake photo of something that looks real
 - **google check grounding**: a second opinion on the facts
 - **buffer**: one click to post to linkedin and other places, after approval
 - **apollo**: know more about a lead, like their role and company size
@@ -61,5 +63,4 @@ the dropdown in the sidebar filters by company.
 ## TODO
 - campaigns from the dashboard, they need the api page for now
 - stop double runs for the writer
-- images for posts
 - docker, ci and deployment
