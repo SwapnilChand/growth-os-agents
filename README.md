@@ -32,11 +32,21 @@ uv run python -m app.worker   # in a second terminal
 
 in `.env` set `DATABASE_URL=postgresql://growth@localhost:5433/growth`, your `OPENAI_API_KEY`, and `REVIEWERS=name:password` to log in. the exa, slashy, langfuse and tally keys are optional. for tally answers to reach the app, it needs a public address in `PUBLIC_URL` and any long random text in `TALLY_SIGNING_SECRET`.
 
-dashboard is on http://localhost:8000 and the api is on http://localhost:8000/docs.
-1. add a company on the Companies page. research starts by itself and takes a minute or two
-2. on the api page, `POST /campaigns` with the goal, audience, offer and cta
-3. then `POST /campaigns/{campaign_id}/write`
-4. open Drafts and approve or reject
+## try it with lenskart
+everything is on the dashboard, http://localhost:8000. the api is on http://localhost:8000/docs if you want it.
+
+1. **Companies**: add `Lenskart` with `lenskart.com`. if it's already there, click Research again. takes a minute or two
+2. **Facts**: see what it found, each fact with its quote and source
+3. **Campaigns**: pick Lenskart, goal Sales, and fill in
+   - audience: `HR heads at Indian companies with over 200 employees`
+   - offer: `an eye check-up day for employees at their office`
+   - call to action: `Fill in the form to plan one for your team`
+4. click **Write a post**. takes under a minute
+5. **Drafts**: click the post to read it next to its sources, then approve or reject
+6. with a tally key, the approved post now ends with its form link
+7. **Logs**: see every step the agents took
+
+this is a demo. lenskart is not a client, so don't publish the post or share its form.
 
 tests: `uv run pytest` (needs the db running, no openai calls)
 
@@ -45,6 +55,7 @@ fact checker eval: `uv run python -m evals.checker` (calls openai)
 ## dashboard
 - **home**: latest run, counts and what to do next
 - **companies**: add one, see its facts and research it again
+- **campaigns**: add one, write a post for it, see its form and how many leads it brought
 - **drafts**: each post with the quote behind every fact
 - **facts**: everything the researcher saved
 - **logs**: every step an agent took, including what got refused and why
@@ -62,6 +73,5 @@ the dropdown in the sidebar filters by company.
 - **apollo**: know more about a lead, like their role and company size
 
 ## TODO
-- campaigns from the dashboard, they need the api page for now
 - stop double runs for the writer
 - docker, ci and deployment

@@ -179,8 +179,32 @@ def test_the_company_menu_filters_every_page_and_is_remembered(api):
     for path in ("/", "/logs"):
         one = api.get(f"{path}?company={ids[0]}").text
         assert "<td>Kestrel</td>" in one and "<td>Marmot</td>" not in one
-    for path in ("/", "/companies", "/drafts", "/facts", "/logs", "/guide"):
+    for path in ("/", "/companies", "/campaigns", "/drafts", "/facts", "/logs", "/guide"):
         one = api.get(f"{path}?company={ids[0]}").text
         assert f'<option value="{ids[0]}" selected>' in one and f'href="/facts?company={ids[0]}"' in one
     for odd in ("", "nope", str(uuid.uuid4())):
         assert api.get(f"/drafts?company={odd}").status_code == 200
+
+
+def test_a_campaign_can_be_added_and_written_from_the_page(api):
+    client = api.post("/clients", json={"name": "Acme", "website": f"{uuid.uuid4().hex}.com"}).json()["id"]
+    typed = {"client_id": client, "goal": "sales", "audience": "<b>CFOs", "offer": "free audit", "cta": "book a call"}
+    added = api.post("/campaigns/new", data=typed, follow_redirects=False)
+    assert added.status_code == 303 and added.headers["location"] == f"/campaigns?company={client}"
+    listed = api.get(added.headers["location"]).text
+    assert "&lt;b&gt;CFOs" in listed and "<b>CFOs" not in listed and "Research it first" in listed and '/draft"' not in listed
+    with conn() as c:
+        camp = c.execute("SELECT id FROM campaigns WHERE client_id = %s", (client,)).fetchone()[0]
+        assert api.post(f"/campaigns/{camp}/draft").status_code == 409
+        c.execute("INSERT INTO facts (client_id, claim, quote, source_url) VALUES (%s, 'a', 'q', 'https://a.com')", (client,))
+    assert f'action="/campaigns/{camp}/draft"><button>Write a post' in api.get("/campaigns").text
+    started = api.post(f"/campaigns/{camp}/draft", follow_redirects=False)
+    assert started.status_code == 303
+    run = started.headers["location"].split("?")[0]
+    assert api.get(run.replace("/logs/", "/runs/")).json()["agent"] == "writer"
+    listed = api.get(f"/campaigns?company={client}").text
+    assert f'href="{run}?company={client}">Writing now' in listed and "Write a post</button>" not in listed
+    for wrong in ({"audience": " "}, {"client_id": "nope"}, {"client_id": str(uuid.uuid4())}, {"goal": "hiring"}):
+        answer = api.post("/campaigns/new", data=typed | wrong)
+        assert answer.status_code == 422 and "fill in every field" in answer.text and "free audit" in answer.text
+    assert api.post("/campaigns/new", data=typed, headers={"sec-fetch-site": "cross-site"}).status_code == 403

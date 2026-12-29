@@ -325,6 +325,40 @@ def research_company(client_id: UUID):
     return RedirectResponse(f"/logs/{start_research(client_id)['id']}?company={client_id}", status_code=303)
 
 
+def show_campaigns(company=None, problem="", typed=None, status_code=200):
+    found = rows("SELECT ca.*, name, (SELECT count(*) FROM facts WHERE client_id = ca.client_id) AS facts, "
+                 "(SELECT count(*) FROM posts WHERE campaign_id = ca.id) AS posts, "
+                 "(SELECT count(*) FROM leads JOIN posts ON posts.id = post_id WHERE campaign_id = ca.id) AS leads, "
+                 "(SELECT run_id FROM jobs JOIN agent_runs ON agent_runs.id = run_id WHERE agent = 'writer' AND status = 'running' "
+                 "AND args->>1 = ca.id::text LIMIT 1) AS writing "
+                 "FROM campaigns AS ca JOIN clients ON clients.id = ca.client_id WHERE ca.client_id = coalesce(%s, ca.client_id) "
+                 "ORDER BY ca.created_at DESC LIMIT 200", company)
+    return HTMLResponse(page.campaigns(found, menu(company), problem, typed), status_code)
+
+
+@private.get("/campaigns", response_class=HTMLResponse, include_in_schema=False)
+def campaigns_page(company: UUID | None = Depends(chosen)):
+    return show_campaigns(company)
+
+
+@private.post("/campaigns/new", include_in_schema=False)
+async def add_campaign(request: Request):
+    form = parse_qs((await request.body()).decode(errors="replace"))
+    typed = {field: form.get(field, [""])[0].strip() for field in ("client_id", "goal", "audience", "offer", "cta")}
+    try:
+        create_campaign(NewCampaign(**typed))
+    except (ValidationError, HTTPException):
+        return show_campaigns(None, "Choose a company and fill in every field.", typed, 422)
+    return RedirectResponse(f"/campaigns?company={typed['client_id']}", status_code=303)
+
+
+@private.post("/campaigns/{campaign_id}/draft", include_in_schema=False)
+def draft_post(campaign_id: UUID):
+    run = start_writing(campaign_id)["id"]
+    company = rows("SELECT client_id FROM campaigns WHERE id = %s", campaign_id)[0]["client_id"]
+    return RedirectResponse(f"/logs/{run}?company={company}", status_code=303)
+
+
 # These lists show the newest rows only. Add page numbers when people need older ones.
 @private.get("/drafts", response_class=HTMLResponse, include_in_schema=False)
 def drafts_page(company: UUID | None = Depends(chosen)):

@@ -28,7 +28,7 @@ TERMS = {
     "Lead": "A person who filled in the form linked from a post.",
 }
 
-PAGES = {"/": "Home", "/companies": "Companies", "/drafts": "Drafts", "/facts": "Facts", "/logs": "Logs", "/guide": "Guide"}
+PAGES = {"/": "Home", "/companies": "Companies", "/campaigns": "Campaigns", "/drafts": "Drafts", "/facts": "Facts", "/logs": "Logs", "/guide": "Guide"}
 
 TOOLS = {
     "search_web": "Searched the web",
@@ -62,9 +62,9 @@ dt{font-weight:600} dd{margin:0 0 .75rem}
 .row summary,.cols{display:grid;grid-template-columns:7rem 6rem minmax(0,1fr) 7rem;gap:.75rem;padding:.65rem .5rem} .row summary:hover,.row [open] summary{background:var(--soft)}
 .head{font-weight:600} .actions{padding:.4rem 0} .head .actions{padding:.65rem 0} .open{padding:.25rem .5rem 1.25rem} .open pre{font-size:1rem;max-width:40rem}
 h3{font-size:.95rem;margin:1.25rem 0 .25rem} .pair td{width:50%} .notes td:first-child{width:7rem}
-form{display:inline} button,input{font:inherit;padding:.25rem .75rem} button{cursor:pointer}
+form{display:inline} button,input,select{font:inherit;padding:.25rem .75rem} button{cursor:pointer}
 .pick{display:block;padding:0 .75rem 1rem} .pick label{font-size:.9rem} .pick select{font:inherit;width:100%;padding:.25rem}
-.add{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end} .add label{font-size:.9rem} .add input{display:block}
+.add{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end} .add label{font-size:.9rem} .add input,.add select{display:block} .add .wide{flex:1 1 20rem} .wide input{width:100%}
 @media(max-width:45rem){body{display:block} nav{display:flex;flex-wrap:wrap;position:static;height:auto;border:0;border-bottom:1px solid var(--line);padding:.5rem} nav strong{width:100%;padding:.25rem .75rem} nav a{gap:.4rem} .pick{width:100%;padding:.25rem .75rem .5rem} main{padding:1rem} .row{grid-template-columns:1fr;gap:0} .row summary,.cols{grid-template-columns:1fr 1fr} .head{display:none} .actions{padding:0 .5rem .65rem}}
 """
 
@@ -116,8 +116,7 @@ def _next_step(counts, menu):
         return f'<a href="{_to("/drafts", menu)}">Review the drafts</a>: read each one, check its sources, then approve or reject it.'
     if not counts["facts"]:
         return f'Start with research on the <a href="{_to("/companies", menu)}">Companies page</a>.'
-    return ('Facts are ready. Create a campaign with <code>POST /campaigns</code>, then draft a post with '
-            '<code>POST /campaigns/{campaign_id}/write</code>, both on the <a href="/docs">API page</a>.')
+    return f'Facts are ready. Add a campaign on the <a href="{_to("/campaigns", menu)}">Campaigns page</a>, then click Write a post.'
 
 
 def home(runs, counts, menu):
@@ -204,6 +203,44 @@ def companies(rows, menu, problem="", name="", website=""):
 <h2>Added so far ({len(rows)})</h2>
 <div class="scroll"><table><tr><th>Company</th><th>Website</th><th class="num">Facts</th><th>Last research</th><th>Action</th></tr>
 {items or '<tr><td colspan="5">None yet.</td></tr>'}</table></div>""")
+
+
+GOALS = {"sales": "Sales", "fundraising": "Fundraising", "thought_leadership": "Thought leadership"}
+
+
+def campaigns(rows, menu, problem="", typed=None):
+    """typed: what the person entered, shown again when something was wrong with it."""
+    typed = typed or {}
+
+    def field(name, label, example):
+        return (f'<label class="wide">{label}<input name="{name}" value="{escape(typed.get(name, ""))}" '
+                f'placeholder="{example}" required></label>')
+
+    def action(c):
+        if c["writing"]:
+            return f'<a href="/logs/{c["writing"]}?company={c["client_id"]}">Writing now</a>'
+        if not c["facts"]:
+            return f'<a href="/companies?company={c["client_id"]}">Research it first</a>'
+        return f'<form method="post" action="/campaigns/{c["id"]}/draft"><button>Write a post</button></form>'
+
+    picked = typed.get("client_id") or str(menu["company"] or "")
+    clients = "".join(f'<option value="{c["id"]}"{" selected" if str(c["id"]) == picked else ""}>{escape(c["name"])}</option>'
+                      for c in menu["companies"])
+    goals = "".join(f'<option value="{value}"{" selected" if value == typed.get("goal") else ""}>{label}</option>'
+                    for value, label in GOALS.items())
+    items = "".join(f"""<tr><td>{escape(c["name"])}</td><td>{GOALS[c["goal"]]}</td><td>{escape(c["audience"])}</td><td>{escape(c["offer"])}</td>
+<td>{escape(c["cta"])}</td><td class="num">{c["posts"]}</td><td class="num">{c["leads"]}</td>
+<td>{f'<a href="{escape(c["form_url"])}" rel="noreferrer">Open form</a>' if c["form_url"] else "Not yet"}</td><td>{action(c)}</td></tr>""" for c in rows)
+    add = f"""<form class="add" method="post" action="/campaigns/new"><label>Company<select name="client_id" required>{clients}</select></label>
+<label>Goal<select name="goal">{goals}</select></label>{field("audience", "Audience", "HR heads at Indian companies")}
+{field("offer", "Offer", "an eye check-up day at their office")}{field("cta", "Call to action", "Fill in the form to plan one")}
+<button>Add campaign</button></form>""" if clients else '<p>Add a company first, on the <a href="/companies">Companies page</a>.</p>'
+    return _layout("/campaigns", menu, f"""<h1>Campaigns</h1>
+<p>A campaign says what a post is for. Add one, then click Write a post. The draft appears on the Drafts page in about a minute.</p>
+{f'<p class="bad" role="alert">{escape(problem)}</p>' if problem else ""}{add}
+<h2>Added so far ({len(rows)})</h2><p class="quiet">The form is made when the first post is approved.</p>
+<div class="scroll"><table><tr><th>Company</th><th>Goal</th><th>Audience</th><th>Offer</th><th>Call to action</th><th class="num">Posts</th><th class="num">Leads</th><th>Form</th><th>Action</th></tr>
+{items or '<tr><td colspan="9">None yet.</td></tr>'}</table></div>""", refresh=not problem and any(c["writing"] for c in rows))
 
 
 def facts(rows, menu):
