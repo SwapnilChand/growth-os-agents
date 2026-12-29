@@ -82,3 +82,5 @@ ALTER TABLE campaigns ADD CONSTRAINT campaigns_goal_check CHECK (goal IN ('sales
 CREATE UNIQUE INDEX IF NOT EXISTS one_research_per_client ON agent_runs (client_id) WHERE agent = 'researcher' AND status = 'running';
 -- The page's title, date and the text around the quote. The Fact checker reads it to work out the period.
 ALTER TABLE facts ADD COLUMN IF NOT EXISTS context text NOT NULL DEFAULT '';
+-- The campaign's Tally form. Empty until its first post is approved.
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS form_url text;

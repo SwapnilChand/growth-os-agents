@@ -12,6 +12,8 @@ with psycopg.connect(_main, autocommit=True) as c:
 os.environ["DATABASE_URL"] = make_conninfo(_main, dbname="growth_test")
 os.environ["TALLY_SIGNING_SECRET"] = "form-secret"
 os.environ["REVIEWERS"] = "asha:correct-horse, ravi:battery-staple"
+os.environ["TALLY_API_KEY"] = ""
+os.environ["PUBLIC_URL"] = ""
 os.environ["EXA_API_KEY"] = ""
 os.environ["SLASHY_API_KEY"] = ""
 os.environ["LANGFUSE_GATEWAY_KEY"] = ""

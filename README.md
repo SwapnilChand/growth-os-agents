@@ -12,7 +12,8 @@ testing it with Lenskart for now. this branch is the full version, `main` has th
 - **editor**: leaves notes on the writing for whoever reviews it. never blocks a post
 - **langfuse** (optional): every openai call goes through its gateway, so we can see what each run costs
 - **you**: approve or reject on the dashboard. agents have no tool to approve anything
-- **leads**: a tally form with a hidden `post_id` hits a webhook, so each lead links back to its post
+- **forms** (optional): when the first post of a campaign is approved, it makes a [tally](https://tally.so) form for that campaign. every approved post gets the form link with its own `post_id` in it. thought leadership posts don't get one
+- **leads**: the form's answers hit a webhook, so each lead links back to its post
 
 both agents use the same loop in `app/loop.py`: ask the model, run the tools it asks for, send back the results, repeat. max 8 turns. if a reply gets cut off it is not saved, we just ask again.
 
@@ -29,7 +30,7 @@ uv run uvicorn app.main:app --reload
 uv run python -m app.worker   # in a second terminal
 ```
 
-in `.env` set `DATABASE_URL=postgresql://growth@localhost:5433/growth`, your `OPENAI_API_KEY`, and `REVIEWERS=name:password` to log in. the exa, slashy and langfuse keys are optional.
+in `.env` set `DATABASE_URL=postgresql://growth@localhost:5433/growth`, your `OPENAI_API_KEY`, and `REVIEWERS=name:password` to log in. the exa, slashy, langfuse and tally keys are optional. for tally answers to reach the app, it needs a public address in `PUBLIC_URL` and any long random text in `TALLY_SIGNING_SECRET`.
 
 dashboard is on http://localhost:8000 and the api is on http://localhost:8000/docs.
 1. add a company on the Companies page. research starts by itself and takes a minute or two

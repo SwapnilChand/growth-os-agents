@@ -9,6 +9,7 @@ from typing import Literal
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -16,7 +17,7 @@ from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from app import page, worker
+from app import page, tally, worker
 from app.db import apply_schema, conn
 from app.leads import save_lead
 
@@ -224,12 +225,31 @@ async def form_webhook(request: Request):
     return {"new": new}
 
 
+def form_link(post_id):
+    """The post's own link to its campaign's form, or None if it needs no form. Creates the form the first time."""
+    with conn() as c:
+        row = c.execute("SELECT campaigns.id, form_url, goal, offer, name FROM posts JOIN campaigns ON campaigns.id = campaign_id "
+                        "JOIN clients ON clients.id = posts.client_id WHERE posts.id = %s AND status = 'draft'", (post_id,)).fetchone()
+        if not row or row[2] == "thought_leadership" or not os.environ.get("TALLY_API_KEY"):
+            return None
+        campaign_id, url, _, offer, company = row
+        if not url:
+            try:
+                url = tally.create_form(company, offer)
+            except (httpx.HTTPError, KeyError):
+                raise HTTPException(502, "could not create the Tally form, so the post is still a draft. Try again")
+            c.execute("UPDATE campaigns SET form_url = %s WHERE id = %s", (url, campaign_id))
+    return f"{url}?post_id={post_id}"
+
+
 @private.post("/review/{post_id}/{decision}")
 def review(post_id: UUID, decision: Literal["approved", "rejected"], company: UUID | None = None, who: str = Depends(reviewer)):
-    """A signed-in person approves or rejects a draft, and we record who. No agent can call this."""
+    """A signed-in person approves or rejects a draft, and we record who. No agent can call this.
+    An approved post gets its form link."""
+    link = form_link(post_id) if decision == "approved" else None
     with conn() as c:
-        done = c.execute("UPDATE posts SET status = %s, reviewed_by = %s, reviewed_at = now() "
-                         "WHERE id = %s AND status = 'draft'", (decision, who, post_id)).rowcount
+        done = c.execute("UPDATE posts SET status = %s, reviewed_by = %s, reviewed_at = now(), body = body || %s "
+                         "WHERE id = %s AND status = 'draft'", (decision, who, f"\n\n{link}" if link else "", post_id)).rowcount
     if not done:
         raise HTTPException(409, "not waiting for review")
     return RedirectResponse(f"/drafts?company={company}" if company else "/drafts", status_code=303)
